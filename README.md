@@ -17,12 +17,6 @@ open Ninebot_4.3.xcodeproj
 
 在 Signing & Capabilities 选择自己的开发团队和可用的 Bundle ID，确认启用 Access WiFi Information。连接 iPhone（iOS 16 或更新版本）并运行应用。
 
-## 投屏证书
-
-仓库的 [Certificates](Certificates) 目录包含投屏所需的证书链 `certificate.p7b` 和配件证书 `leaf.cer`。首次从仓库构建时，将与证书匹配的私钥放在仓库根目录下的 `.local/private.x963`，然后运行 `xcodegen generate`。缺少私钥时仍可检查界面，无法仅凭两份证书完成首次配件认证。
-
-本地构建会把私钥打包进应用，请勿分发该安装包或提交私钥、固件 `.bin` 文件。
-
 ## 贡献与上游仓库
 
 - **MuoM1ng**：Ninebot_4.3 定制与维护（九号 N3 4.3 寸专属适配、动态壁纸、雷达与 HMI 重构）

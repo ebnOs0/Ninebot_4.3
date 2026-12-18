@@ -1,0 +1,16 @@
+.local/
+*.xcodeproj/
+DerivedData/
+build/
+*.ipa
+*.bin
+*.log
+*.zip
+*.p7b
+*.cer
+*.p12
+*.x963
+*.pem
+*.key
+*.mobileprovision
+.DS_Store

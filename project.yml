@@ -1,0 +1,34 @@
+name: Ninebot_4.3
+options:
+  developmentLanguage: zh-Hans
+targets:
+  Ninebot_4.3:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+          - "*.txt"
+      - path: Sources
+        excludes:
+          - "**/*.inc"
+          - "**/*.txt"
+      - path: .local
+        optional: true
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.muom1ng.ninebot43
+        PRODUCT_MODULE_NAME: TDSCarKit
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/TDSCarKit.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: App/TDSCarKit-Bridging-Header.h
+        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Sources/CTDSCarKitCrypto/include $(SRCROOT)/App"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        TDS_WIFI_NAME_DETECTION: "NO"
+        CLANG_ENABLE_OBJC_ARC: YES

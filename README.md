@@ -27,3 +27,4 @@ open Ninebot_4.3.xcodeproj
 - 上游社区贡献者：**Margele**、**ZaNgVVB**、**chang797**
 
 上游与参考项目：NinebotDash、[CarWithin](https://github.com/xmz28/CarWithin)、ninebotdebug。沿用 [AGPL-3.0](LICENSE)，第三方组件声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)、LICENSES 和各组件目录。
+Ninebot 相关名称、协议和固件仍归各自权利人所有。

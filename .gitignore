@@ -8,6 +8,8 @@ build/
 *.zip
 *.p7b
 *.cer
+!/Certificates/certificate.p7b
+!/Certificates/leaf.cer
 *.p12
 *.x963
 *.pem

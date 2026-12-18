@@ -1,10 +1,10 @@
 # Ninebot_4.3
 
-面向九号 N3 4.3 英寸仪表的 iPhone 配套应用完整源码（基于 CarWithin V23），保留全部功能，包括 CarPlay 投屏、车辆蓝牙配对、车把按键控制、雷达提示、仪表模拟器以及 **TFT 固件刷写（OTA）工具模块**。
+面向九号 N3 4.3 英寸仪表的 iPhone 配套应用完整源码，包含 CarPlay 投屏、车辆蓝牙配对、车把按键控制、雷达提示、仪表模拟器以及 **TFT 固件刷写（OTA）工具模块**。
 
 **MuoM1ng** · [抖音主页](https://www.douyin.com/user/MS4wLjABAAAA6FPt66V9QtKKYDpyu9GQuFowq9ngsZvLzkcKiFVJwFHjlJFLAc7USgD0J9qf-D7Y?from_tab_name=main)
 
-> **说明**：本仓库保留完整的刷固件功能源码（`NinebotTftOtaClient`、`NinebotTftOtaViewController`、`NinebotTftOtaSessionLogger`、`N3Container.c`、`ikcp.c`/`ikcp.h`），**不包含任何固件二进制文件（`.bin`）或私有签名密钥**。
+> **说明**：本仓库包含完整的刷固件功能源码（`NinebotTftOtaClient`、`NinebotTftOtaViewController`、`NinebotTftOtaSessionLogger`、`N3Container.c`、`ikcp.c`/`ikcp.h`），**不包含任何固件二进制文件（`.bin`）或私有签名密钥**。
 
 ## 在 iPhone 上构建
 
@@ -19,14 +19,14 @@ open Ninebot_4.3.xcodeproj
 
 ## 投屏证书
 
-仓库的 [Certificates](Certificates) 目录包含 V23 使用的证书链 `certificate.p7b` 和配件证书 `leaf.cer`。首次从仓库构建时，将与证书匹配的私钥放在仓库根目录下的 `.local/private.x963`，然后运行 `xcodegen generate`。缺少私钥时仍可检查界面，无法仅凭两份证书完成首次配件认证。
+仓库的 [Certificates](Certificates) 目录包含投屏所需的证书链 `certificate.p7b` 和配件证书 `leaf.cer`。首次从仓库构建时，将与证书匹配的私钥放在仓库根目录下的 `.local/private.x963`，然后运行 `xcodegen generate`。缺少私钥时仍可检查界面，无法仅凭两份证书完成首次配件认证。
 
 本地构建会把私钥打包进应用，请勿分发该安装包或提交私钥、固件 `.bin` 文件。
 
-## 来源与贡献
+## 贡献与上游仓库
 
-- **xmz28**：CarWithin 原作者（TDSCarKit 原生 iOS CarPlay 无线接收框架与底层协议栈）
 - **MuoM1ng**：Ninebot_4.3 定制与维护（九号 N3 4.3 寸专属适配、动态壁纸、雷达与 HMI 重构）
+- **xmz28**：上游项目 [CarWithin](https://github.com/xmz28/CarWithin) 原作者（TDSCarKit 原生 iOS CarPlay 无线接收框架与底层协议栈）
 - 上游社区贡献者：**Margele**、**ZaNgVVB**、**chang797**
 
-整体项目参考 NinebotDash、CarWithin 和 ninebotdebug。沿用 [AGPL-3.0](LICENSE)，第三方组件声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)、LICENSES 和各组件目录。
+上游与参考项目：NinebotDash、[CarWithin](https://github.com/xmz28/CarWithin)、ninebotdebug。沿用 [AGPL-3.0](LICENSE)，第三方组件声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)、LICENSES 和各组件目录。

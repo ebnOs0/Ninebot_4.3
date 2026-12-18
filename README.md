@@ -18,7 +18,7 @@ open Ninebot_4.3.xcodeproj
 在 Signing & Capabilities 选择自己的开发团队和可用的 Bundle ID，确认启用 Access WiFi Information。连接 iPhone（iOS 16 或更新版本）并运行应用。
 
 ## 刷写固件须知
-固件亲测在N3 85 2026版上有效，一切刷写固件行为概不负责。
+固件亲测在N3 85 2026版上有效，可随意刷入定制固件或刷回原版固件，一切刷写固件行为概不负责。
 
 ## 贡献与上游仓库
 

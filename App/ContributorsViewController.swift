@@ -88,8 +88,8 @@ final class ContributorsViewController: UITableViewController {
             cell.backgroundColor = UIColor(red: 19/255, green: 26/255, blue: 38/255, alpha: 1)
             cell.selectionStyle = .none
             if indexPath.row == 0 {
-                let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.8"
-                let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "35"
+                let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+                let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
                 cell.textLabel?.text = "软件版本"
                 cell.detailTextLabel?.text = "Ninebot_4.3 \(ver) (Build \(build))"
             } else {

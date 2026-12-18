@@ -498,7 +498,7 @@ struct NinebotVehicleDiagnosticsLogView: View {
                         .textSelection(.enabled)
                 }
                 HStack {
-                    Text("仪表版本 (rTftV)")
+                    Text("TFT 固件版本 (rTftV)")
                     Spacer()
                     Text(connection.tftVersionFormatted ?? "尚未读取")
                         .font(.system(.footnote, design: .monospaced))

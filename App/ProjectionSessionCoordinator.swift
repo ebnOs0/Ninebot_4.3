@@ -14,6 +14,7 @@ final class ProjectionSessionCoordinator {
     static let ninebotAddressKey = "ninebot43Address"
     static let defaultNinebotAddress = "192.168.100.1"
     // One manual launch only. Never redirect an automated vehicle session.
+    var simulatorAddress: String?
     private static let bgTraceKey = "carwithin.lastBackgroundLaunchTrace.v1"
 
     let receiver = NativeReceiver()
@@ -344,7 +345,9 @@ final class ProjectionSessionCoordinator {
         let keepAliveOK = keepAlive.start()
         recordBGStage("1.KeepAlive=\(keepAliveOK)(src=\(source))")
 
-        let targetIP = savedNinebotAddress
+        let simulation = source == "manual" ? simulatorAddress : nil
+        let targetIP = simulation ?? savedNinebotAddress
+        if simulation != nil { simulatorAddress = nil }
         if let localIP = ReceiverConfiguration.wifiIPv4Address() {
             recordBGStage("4.WiFiIP=\(localIP)")
             launchSession(localIP: localIP, targetIP: targetIP, wifi: wifi, identity: identity)

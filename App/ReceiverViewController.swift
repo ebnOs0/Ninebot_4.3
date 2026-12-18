@@ -220,16 +220,17 @@ final class ReceiverViewController: UIViewController {
             label.font = .systemFont(ofSize:14)
             label.textColor = .secondaryLabel
         }
-        stack.addArrangedSubview(makeGroupedSection(title:"显示",rows:[
+        stack.addArrangedSubview(makeGroupedSection(title:"显示与固件",rows:[
             makeGroupRow(icon:"photo",iconBg:.systemTeal,title:"主页壁纸帧率",customDetail:homeRateLabel,action:#selector(chooseHomeRate)),
             makeGroupRow(icon:"speedometer",iconBg:.systemIndigo,title:"CarPlay 帧率",customDetail:projectionRateLabel,action:#selector(chooseProjectionRate)),
             makeGroupRow(icon:"chart.bar",iconBg:.systemBlue,title:"仪表性能日志",action:#selector(showAsukaPerformance)),
+            makeGroupRow(icon:"arrow.down.circle.fill",iconBg:.systemOrange,title:"仪表固件刷写",action:#selector(openTftOta))
         ]))
         stack.addArrangedSubview(makeGroupedSection(title:"连接",rows:[
             makeGroupRow(icon:"wave.3.right",iconBg:.systemGreen,title:"车辆蓝牙配对",action:#selector(openVehiclePairing)),
             makeGroupRow(icon:"wifi",iconBg:.systemBlue,title:"CarPlay Wi-Fi",customDetail:wifiBadgeLabel,action:#selector(openWiFiConfig))
         ]))
-        let author = UIButton(type: .system)
+                let author = UIButton(type: .system)
         author.setTitle("MuoM1ng · 抖音主页 ↗", for: .normal)
         author.accessibilityLabel = "打开 MuoM1ng 的抖音主页"
         author.addAction(UIAction { _ in
@@ -385,10 +386,13 @@ final class ReceiverViewController: UIViewController {
         present(alert, animated: true)
     }
 
+    @objc private func openTftOta() {
+        navigationController?.pushViewController(NinebotTftOtaViewController(), animated: true)
+    }
 
     @objc private func openCarPlayKeyGuide() {
         let msg = """
-        进入全屏 CarPlay 时，九号车把实体按键通过 UDP 5013 RTCP APP ("N3KY") 零延迟直控 CarPlay：
+        搭配 Asuka OS 2.1 固件进入全屏 CarPlay 时，九号车把实体按键通过 UDP 5013 RTCP APP ("N3KY") 零延迟直控 CarPlay：
 
         • 上键短按 → 上一项 (knobPrevious)
         • 下键短按 → 下一项 (knobNext)
@@ -415,6 +419,9 @@ final class ReceiverViewController: UIViewController {
         present(alert, animated: true)
     }
 
+    @objc private func openSimulator() {
+        navigationController?.pushViewController(InstrumentSimulatorViewController(), animated: true)
+    }
 
     @objc private func openVehiclePairing() {
         let host = UIHostingController(rootView: NinebotVehiclePairingView(

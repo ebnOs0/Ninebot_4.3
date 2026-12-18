@@ -32,6 +32,12 @@ enum VehicleNavigationPolicy {
         case (0x23, 0x01, 0x01):
             // Read-only TFT firmware version (`rTftV`, 2 bytes requested).
             return authenticated && frame.payload == Data([0x02])
+        case (0x23, 0x01, 0xE3):
+            // Read-only TFT Wi-Fi hotspot SSID (`rSSID`, 16 bytes requested).
+            return authenticated && frame.payload == Data([0x10])
+        case (0x23, 0x01, 0xF3):
+            // Read-only TFT Wi-Fi OTA TCP server port (`rWifiPORT`, 4 bytes requested, default 16868).
+            return authenticated && frame.payload == Data([0x04])
         case (0x01, 0x03, 0x7D):
             // Opt-in `setFunBool` (writeNR, 2-byte LE uint16) to revert `dis 0x7D` bit after screen switch.
             return authenticated && frame.payload.count == 2

@@ -259,6 +259,59 @@ final class DynamicWallpaperRenderer {
         #endif
     }
 
+    #if canImport(UIKit)
+    /// Renders a live 480×272 UIImage for the in-app Offline Instrument Simulator,
+    /// using the exact same CoreGraphics renderer as real Ninebot projection,
+    /// plus a realistic CarPlay preview frame and optional simulated Ninebot native HUD mask.
+    func renderSimulatorUIImage(mode: ProjectionDisplayMode,
+                                config: ProjectionDisplayConfig,
+                                telemetry: NinebotTelemetrySnapshot,
+                                radar: RadarSnapshot,
+                                toast: String?,
+                                showNativeOverlay: Bool,
+                                scale: CGFloat = 2.0,
+                                now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> UIImage {
+        let bounds = CGRect(x: 0, y: 0, width: 480, height: 272)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
+        return renderer.image { uiCtx in
+            let ctx = uiCtx.cgContext
+            let w = bounds.width, h = bounds.height
+            let t = now - startTime
+            let topY = CGFloat(config.clampedTopInset)
+
+            ctx.setFillColor(UIColor.black.cgColor)
+            ctx.fill(bounds)
+
+            switch mode {
+            case .radar:
+                drawFullscreenRadar(in: ctx, w: w, h: h, config: config, telemetry: telemetry, radar: radar, t: t, now: now)
+            case .wallpaper, .carPlay:
+                drawWallpaper(in: ctx, w: w, h: h, config: config, telemetry: telemetry, radar: radar, t: t, now: now)
+                let activeRect = CGRect(x: 0, y: topY, width: w, height: max(1, h - topY))
+                RadarOverlayRenderer.drawSteplessEdgeAlerts(in: ctx, activeRect: activeRect, snapshot: radar, time: t)
+            }
+
+            if topY > 0 {
+                let topCols = ambientTopColors(for: mode, config: config, radar: radar, now: now)
+                drawAmbientTopBar(in: ctx, w: w, topY: topY, leftColor: topCols.left, rightColor: topCols.right)
+            }
+
+            if config.showCalibrationRuler {
+                drawCalibrationRuler(in: ctx, w: w, h: h, config: config)
+            }
+            if let toast, !toast.isEmpty {
+                let hudX = w - CGFloat(config.clampedHUDWidth)
+                drawToast(toast, centerX: hudX * 0.5, topY: topY + 10, in: ctx)
+            }
+            if showNativeOverlay {
+                drawSimulatedNativeNinebotMask(in: ctx, w: w, h: h, config: config, telemetry: telemetry)
+            }
+        }
+    }
+    #endif
 
     /// Renders ONLY the transparent overlay layer to composite on top of CarPlay frames:
     /// ambient colored top bar + weather pill, Proposal A bottom-right power arc gauge,
@@ -469,7 +522,7 @@ final class DynamicWallpaperRenderer {
                  font: .systemFont(ofSize: 8.5, weight: .bold), color: accent, align: .left)
 
         // 5b. Oversized Chakra Petch Hero Speed (58pt floating)
-        let speedText = telemetry.hasSpeed ? "\(Int(speed.rounded()))" : "--"
+        let speedText = telemetry.hasSpeed || telemetry.isSimulated ? "\(Int(speed.rounded()))" : "--"
         drawText(speedText, at: CGPoint(x: tx - 2, y: topY + 26),
                  font: hudNumFont(size: 58), color: .white, align: .left)
         drawText("KM/H", at: CGPoint(x: tx + tw, y: topY + 68),
@@ -496,7 +549,7 @@ final class DynamicWallpaperRenderer {
         let r1Y = barY + 18
         drawText("本次骑行", at: CGPoint(x: tx, y: r1Y),
                  font: .systemFont(ofSize: 9, weight: .semibold), color: UIColor(white: 1, alpha: 0.56), align: .left)
-        let tripStr = (telemetry.tripDistanceKm > 0) ? String(format: "%.1f", telemetry.tripDistanceKm) : "--"
+        let tripStr = (telemetry.tripDistanceKm > 0 || telemetry.isSimulated) ? String(format: "%.1f", telemetry.tripDistanceKm) : "--"
         drawText(tripStr, at: CGPoint(x: tx, y: r1Y + 12),
                  font: hudNumFont(size: 22), color: .white, align: .left)
         drawText("km", at: CGPoint(x: tx + 44, y: r1Y + 23),
@@ -514,7 +567,7 @@ final class DynamicWallpaperRenderer {
                                             : UIColor(red: 50/255, green: 245/255, blue: 160/255, alpha: 1))
         drawText("续航", at: CGPoint(x: tx, y: r2Y),
                  font: .systemFont(ofSize: 9, weight: .semibold), color: UIColor(white: 1, alpha: 0.56), align: .left)
-        let rngStr = (telemetry.hasRange) ? String(format: "%.1f", telemetry.remainingRangeKm) : "--"
+        let rngStr = (telemetry.hasRange || telemetry.isSimulated) ? String(format: "%.1f", telemetry.remainingRangeKm) : "--"
         drawText(rngStr, at: CGPoint(x: tx, y: r2Y + 12),
                  font: hudNumFont(size: 18), color: batCol, align: .left)
         drawText("km", at: CGPoint(x: tx + 46, y: r2Y + 20),
@@ -713,7 +766,7 @@ final class DynamicWallpaperRenderer {
         let notchR = CGFloat(config.clampedHUDNotchRadius)
         let hudX = w - hudW
 
-        let isOnline = radar.connected && (radar.updatedAt == 0 || (now - radar.updatedAt) <= 3.0)
+        let isOnline = radar.connected && (radar.isSimulated || radar.updatedAt == 0 || (now - radar.updatedAt) <= 3.0)
         let ageMs: Int = (radar.updatedAt > 0 && now >= radar.updatedAt) ? min(999, Int((now - radar.updatedAt) * 1000)) : 80
 
         // Apply optional left/right mirror
@@ -1211,6 +1264,66 @@ final class DynamicWallpaperRenderer {
         ctx.restoreGState()
     }
 
+    /// Simulated Ninebot N3 native top status bar + right speed floating box + protruding D semicircle
+    /// for realistic offline preview on iPhone.
+    private func drawSimulatedNativeNinebotMask(in ctx: CGContext, w: CGFloat, h: CGFloat,
+                                                config: ProjectionDisplayConfig,
+                                                telemetry: NinebotTelemetrySnapshot) {
+        let topY = CGFloat(config.clampedTopInset)
+        let hudW = CGFloat(config.clampedHUDWidth)
+        let hudH = CGFloat(config.clampedHUDHeight)
+        let notchR = CGFloat(config.clampedHUDNotchRadius)
+        let hudX = w - hudW
+
+        ctx.saveGState()
+        if topY > 0 {
+            drawText("\(Self.hhmmFormatter.string(from: Date()))  ᛒ", at: CGPoint(x: 12, y: max(4, (topY - 12) * 0.5)),
+                     font: .monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold),
+                     color: UIColor(white: 1, alpha: 0.70), align: .left)
+
+            let batBadge = CGRect(x: w - 96, y: max(4, (topY - 18) * 0.5), width: 28, height: 18)
+            ctx.setFillColor(UIColor(red: 107/255, green: 203/255, blue: 61/255, alpha: 1).cgColor)
+            ctx.addPath(UIBezierPath(roundedRect: batBadge, cornerRadius: 4).cgPath)
+            ctx.fillPath()
+            drawText("\(telemetry.batteryPercent)", at: CGPoint(x: batBadge.midX, y: batBadge.minY + 2),
+                     font: .systemFont(ofSize: 11, weight: .heavy), color: UIColor(red: 10/255, green: 20/255, blue: 5/255, alpha: 1), align: .center)
+            drawText("\(Int(telemetry.remainingRangeKm.rounded()))km", at: CGPoint(x: w - 62, y: batBadge.minY + 2),
+                     font: .systemFont(ofSize: 11, weight: .semibold), color: UIColor(white: 1, alpha: 0.90), align: .left)
+        }
+
+        let box = CGRect(x: hudX + 6, y: topY + 2, width: max(20, hudW - 10), height: max(20, hudH - 4))
+        ctx.setFillColor(UIColor(red: 38/255, green: 42/255, blue: 50/255, alpha: 0.90).cgColor)
+        ctx.addPath(UIBezierPath(roundedRect: box, cornerRadius: 8).cgPath)
+        ctx.fillPath()
+        ctx.setStrokeColor(UIColor(red: 1, green: 193/255, blue: 7/255, alpha: 0.55).cgColor)
+        ctx.setLineWidth(1)
+        ctx.setLineDash(phase: 0, lengths: [4, 3])
+        ctx.addPath(UIBezierPath(roundedRect: box, cornerRadius: 8).cgPath)
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+
+        if notchR > 0 {
+            let notchCY = topY + hudH * 0.46
+            let r = notchR - 1
+            let circle = CGRect(x: hudX - r, y: notchCY - r, width: r * 2, height: r * 2)
+            ctx.setFillColor(UIColor(red: 56/255, green: 130/255, blue: 214/255, alpha: 0.92).cgColor)
+            ctx.fillEllipse(in: circle)
+            ctx.setStrokeColor(UIColor(red: 1, green: 193/255, blue: 7/255, alpha: 0.55).cgColor)
+            ctx.setLineDash(phase: 0, lengths: [3, 2])
+            ctx.strokeEllipse(in: circle)
+            ctx.setLineDash(phase: 0, lengths: [])
+            drawText("D", at: CGPoint(x: hudX, y: notchCY - 7.5),
+                     font: .systemFont(ofSize: 13, weight: .heavy), color: .white, align: .center)
+        }
+
+        let spdText = telemetry.speedKmh < 1 ? "P" : "\(Int(telemetry.speedKmh.rounded()))"
+        drawText(spdText, at: CGPoint(x: box.midX, y: box.minY + 34),
+                 font: .monospacedDigitSystemFont(ofSize: 44, weight: .heavy), color: .white, align: .center)
+        drawText("原厂速度窗(模拟)", at: CGPoint(x: box.midX, y: box.maxY - 16),
+                 font: .systemFont(ofSize: 8.5, weight: .semibold),
+                 color: UIColor(red: 1, green: 193/255, blue: 7/255, alpha: 0.80), align: .center)
+        ctx.restoreGState()
+    }
 
     /// Computes the ambient top-bar gradient colors matching the active screen theme or radar risk state.
     private func ambientTopColors(for mode: ProjectionDisplayMode,
@@ -1327,7 +1440,7 @@ final class DynamicWallpaperRenderer {
                                               accentEnd: UIColor,
                                               t: Double,
                                               now: TimeInterval) {
-        let hasPower = telemetry.hasPower
+        let hasPower = telemetry.hasPower || telemetry.isSimulated
         let smoothedW = hasPower ? advanceSmoothedPower(targetW: telemetry.powerWatts, now: now) : 0
         let isRegen = smoothedW < -30
         let frac: CGFloat = hasPower

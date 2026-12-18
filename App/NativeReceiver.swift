@@ -3,7 +3,7 @@ import Network
 import CoreGraphics
 
 /// Streamlined CarPlay RTSP/AirPlay receiver dedicated strictly to Ninebot 4.3" (480×272)
-/// projection.
+/// projection and local iPhone live simulator mirroring.
 /// All non-Ninebot vehicle outputs, BMS overlays, and web/HTTPS servers have been removed.
 final class NativeReceiver {
     private let queue = DispatchQueue(label: "TDSCarKit.receiver")

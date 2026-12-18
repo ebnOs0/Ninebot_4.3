@@ -162,7 +162,7 @@ final class RadarHelmetAudioEngine {
         #endif
     }
 
-    /// Feeds either real `N3-RADAR` BLE snapshots into the spatial engine.
+    /// Feeds either real `N3-RADAR` BLE snapshots or Simulator virtual radar snapshots into the spatial engine.
     func ingestRadarSnapshot(_ snapshot: RadarSnapshot,
                              now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         queue.async { [weak self] in
@@ -307,7 +307,7 @@ final class RadarHelmetAudioEngine {
 
         let candidates = snapshot.targets.filter { t in
             guard t.approaching, t.distanceM > 0.5, t.distanceM <= 42.0, t.speedKmh >= 8.0 else { return false }
-            if t.snr < 18 { return false }
+            if !snapshot.isSimulated && t.snr < 18 { return false }
             return true
         }
 

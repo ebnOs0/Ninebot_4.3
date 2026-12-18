@@ -7,6 +7,7 @@ import UIKit
 #endif
 
 /// Streamlined GPU-accelerated canvas dedicated to Ninebot 4.3" (480×272) JPEG projection
+/// and pixel-identical in-app live simulator preview.
 final class InstrumentVideoCanvas {
     private static let rgbColorSpace = CGColorSpaceCreateDeviceRGB()
     /// Software CIContext is required on iOS because Metal GPU work is forbidden while the app runs
@@ -60,6 +61,27 @@ final class InstrumentVideoCanvas {
         return data
     }
 
+    #if canImport(UIKit)
+    /// Pixel-identical 480×272 offline preview for Dynamic Wallpaper and Fullscreen Radar.
+    func renderNinebot43SimulatorUIImage(mode: ProjectionDisplayMode,
+                                         config: ProjectionDisplayConfig,
+                                         telemetry: NinebotTelemetrySnapshot,
+                                         radar: RadarSnapshot,
+                                         toast: String?,
+                                         showNativeOverlay: Bool,
+                                         now: TimeInterval) -> UIImage {
+        return wallpaperRenderer.renderSimulatorUIImage(
+            mode: mode == .radar ? .radar : .wallpaper,
+            config: config,
+            telemetry: telemetry,
+            radar: radar,
+            toast: toast,
+            showNativeOverlay: showNativeOverlay,
+            scale: 2.0,
+            now: now
+        )
+    }
+    #endif
 
     /// Fits CarPlay strictly into the calibrated safe area below `topInset` and left of `effectiveRightInset`.
     private func fittedCarPlayCanvas(_ image: CVPixelBuffer, in bounds: CGRect, config: ProjectionDisplayConfig) -> CIImage {

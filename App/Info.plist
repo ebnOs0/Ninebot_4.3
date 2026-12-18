@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.0.8</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>48</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -55,6 +55,8 @@
 	<string>Ninebot_4.3 需要使用麦克风，将 Siri 和通话语音传回 iPhone。</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Ninebot_4.3 使用 AirPods 空间音频头部追踪，以实现高精准后方雷达 3D 方位提示。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>仅在你选择保存收款码时，将图片添加到相册，不读取相册内容。</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

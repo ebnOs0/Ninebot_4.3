@@ -18,7 +18,7 @@ struct ReceiverConfiguration {
     var audioEnabled = false
     var rightHandDrive = false
     let deviceID: String
-    /// Ninebot 4.3" instrument IPv4 address (nil = no instrument output).
+    /// Ninebot 4.3" instrument IPv4 address (nil = local simulator-only CarPlay).
     var ninebotAddress: String?
     /// Physical width declared to the iPhone; larger values fit more (smaller) icons per page.
     var widthPhysicalMM = CarPlayInfo.defaultWidthPhysicalMM

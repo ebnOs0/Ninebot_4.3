@@ -34,6 +34,7 @@ enum TrafficLightDisplayState: Equatable {
 struct TrafficLightSnapshot: Equatable {
     var color: TrafficLightColor = .red
     var state: TrafficLightDisplayState = .wait(rounds: nil)
+    var isSimulated: Bool = false
     var normalizedAnchor: CGPoint? = nil
     var diagnosticTag: String = ""
     var updatedAt: TimeInterval = 0
@@ -119,9 +120,15 @@ final class CarPlayTrafficLightDetector {
     private var occlusionStartAt: TimeInterval? = nil
     private var lastGreenNotifyTime: TimeInterval = 0
 
+    // Simulator multi-scenario demo flag
+    private var simulationEnabledFlag = false
+    private var simulationEpoch: TimeInterval = 0
 
     var onRedToGreenTransition: (() -> Void)?
 
+    var isSimulationEnabled: Bool {
+        lock.withLock { simulationEnabledFlag }
+    }
 
     var diagnosticSummary: String {
         lock.withLock { lastDiagnostic }
@@ -143,9 +150,46 @@ final class CarPlayTrafficLightDetector {
         return true
     }
 
+    func setSimulationEnabled(_ enabled: Bool, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        lock.withLock {
+            simulationEnabledFlag = enabled
+            if enabled {
+                simulationEpoch = now
+                lastDiagnostic = "模拟循环：读秒→遮挡续推→绿灯通行→黄灯注意→等1轮"
+            } else if snapshot?.isSimulated == true {
+                snapshot = nil
+                lastDiagnostic = "红绿灯识别待命"
+            }
+        }
+    }
 
     func currentSnapshot(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TrafficLightSnapshot? {
-        let live = lock.withLock { snapshot }
+        let (simOn, simEpoch, live) = lock.withLock { (simulationEnabledFlag, simulationEpoch, snapshot) }
+        if simOn {
+            let elapsed = (now - simEpoch).truncatingRemainder(dividingBy: 36.0)
+            if elapsed < 10.0 {
+                let sec = max(6, Int(ceil(15.0 - elapsed)))
+                return TrafficLightSnapshot(color: .red, state: .countdown(seconds: sec, isExtrapolated: false),
+                                            isSimulated: true, diagnosticTag: "模拟实测红灯", updatedAt: now)
+            } else if elapsed < 15.0 {
+                let sec = max(1, Int(ceil(15.0 - elapsed)))
+                return TrafficLightSnapshot(color: .red, state: .countdown(seconds: sec, isExtrapolated: true),
+                                            isSimulated: true, diagnosticTag: "模拟遮挡续推", updatedAt: now)
+            } else if elapsed < 21.0 {
+                return TrafficLightSnapshot(color: .green, state: .pass,
+                                            isSimulated: true, diagnosticTag: "模拟绿灯通行", updatedAt: now)
+            } else if elapsed < 27.0 {
+                let sec = max(1, Int(ceil(27.0 - elapsed)))
+                return TrafficLightSnapshot(color: .green, state: .countdown(seconds: sec, isExtrapolated: false),
+                                            isSimulated: true, diagnosticTag: "模拟绿灯读秒", updatedAt: now)
+            } else if elapsed < 31.0 {
+                return TrafficLightSnapshot(color: .amber, state: .wait(rounds: nil),
+                                            isSimulated: true, diagnosticTag: "模拟黄灯注意", updatedAt: now)
+            } else {
+                return TrafficLightSnapshot(color: .red, state: .wait(rounds: 1),
+                                            isSimulated: true, diagnosticTag: "模拟红灯等1轮", updatedAt: now)
+            }
+        }
         guard let live, live.isFresh(at: now) else { return nil }
         return live
     }
@@ -165,7 +209,7 @@ final class CarPlayTrafficLightDetector {
 
         let minInterval: TimeInterval = wantOverlay ? 0.45 : 0.95
         let shouldScan: Bool = lock.withLock {
-            guard !isScanning, (now - lastScanTime) >= minInterval else { return false }
+            guard !simulationEnabledFlag, !isScanning, (now - lastScanTime) >= minInterval else { return false }
             isScanning = true
             lastScanTime = now
             return true
@@ -1249,7 +1293,7 @@ final class CarPlayTrafficLightDetector {
             snapshot = TrafficLightSnapshot(
                 color: color,
                 state: .countdown(seconds: seconds, isExtrapolated: false),
-                
+                isSimulated: false,
                 normalizedAnchor: anchor,
                 diagnosticTag: tag,
                 updatedAt: now
@@ -1271,7 +1315,7 @@ final class CarPlayTrafficLightDetector {
             snapshot = TrafficLightSnapshot(
                 color: .green,
                 state: .pass,
-                
+                isSimulated: false,
                 normalizedAnchor: anchor,
                 diagnosticTag: tag,
                 updatedAt: now
@@ -1293,7 +1337,7 @@ final class CarPlayTrafficLightDetector {
             snapshot = TrafficLightSnapshot(
                 color: color,
                 state: .wait(rounds: rounds),
-                
+                isSimulated: false,
                 normalizedAnchor: anchor,
                 diagnosticTag: tag,
                 updatedAt: now
@@ -1317,7 +1361,7 @@ final class CarPlayTrafficLightDetector {
             snapshot = TrafficLightSnapshot(
                 color: color,
                 state: .countdown(seconds: rem, isExtrapolated: true),
-                
+                isSimulated: false,
                 normalizedAnchor: lockedAnchor,
                 diagnosticTag: tag,
                 updatedAt: now

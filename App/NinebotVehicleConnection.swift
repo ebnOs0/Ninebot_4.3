@@ -37,6 +37,9 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     @Published private(set) var tftVersionHex: String?
     @Published private(set) var tftReadStatus = "尚未读取"
     @Published private(set) var tftDiagnosticLogs: [String] = []
+    @Published private(set) var tftWifiSSID: String?
+    @Published private(set) var tftWifiOtaPort: UInt16?
+    @Published private(set) var tftWifiReadStatus = "尚未读取（默认端口 16868）"
 
     var isAuthenticated: Bool { authenticated && !disconnecting }
     var tftVersionFormatted: String? {
@@ -406,6 +409,55 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         }
     }
 
+    /// Strictly read-only BLE query for TFT Wi-Fi hotspot SSID (`0x23/0x01/0xE3`, 16B) and
+    /// TFT Wi-Fi OTA TCP server port (`0x23/0x01/0xF3`, 4B, default 16868). Never writes to vehicle.
+    @discardableResult
+    func readTftWifiOtaInfo(trigger: String = "manual") -> Bool {
+        guard authenticated else {
+            tftWifiReadStatus = "未通过车辆蓝牙认证（请先连车）"
+            logTftDiagnostic("TFT_WIFI_OTA 跳过读取(\(trigger))：未通过 BLE 认证")
+            return false
+        }
+        guard !disconnecting else {
+            tftWifiReadStatus = "正在断开连接"
+            return false
+        }
+        do {
+            try send(command: 0x01, destination: 0x23, index: 0xE3, payload: Data([0x10]))
+            try send(command: 0x01, destination: 0x23, index: 0xF3, payload: Data([0x04]))
+            tftWifiReadStatus = "正在读取 rSSID / rWifiPORT…"
+            logTftDiagnostic("TFT_WIFI_OTA 已发送只读查询(\(trigger))：rSSID(0x23/0xE3) & rWifiPORT(0x23/0xF3)")
+            return true
+        } catch {
+            tftWifiReadStatus = "查询失败：\(error.localizedDescription)"
+            logTftDiagnostic("TFT_WIFI_OTA 发送失败(\(trigger))：\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func handleTftWifiSsidReply(_ frame: VehicleBLEFrame) {
+        let trimmed = frame.payload.prefix { $0 != 0 }
+        if let str = String(data: Data(trimmed), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !str.isEmpty {
+            tftWifiSSID = str
+            tftWifiReadStatus = "已读取 SSID=\(str)"
+            logTftDiagnostic("TFT_WIFI_SSID=\(str) len=\(frame.payload.count)")
+        }
+    }
+
+    private func handleTftWifiOtaPortReply(_ frame: VehicleBLEFrame) {
+        guard frame.payload.count >= 2 else { return }
+        let b = [UInt8](frame.payload)
+        let portLE = UInt16(b[0]) | (UInt16(b[1]) << 8)
+        let port32 = frame.payload.count >= 4
+            ? (UInt32(b[0]) | (UInt32(b[1]) << 8) | (UInt32(b[2]) << 16) | (UInt32(b[3]) << 24))
+            : UInt32(portLE)
+        if port32 >= 1024 && port32 <= 65535 {
+            tftWifiOtaPort = UInt16(port32)
+            tftWifiReadStatus = "已读取 OTA TCP 端口 \(port32)"
+            logTftDiagnostic("TFT_WIFI_OTA_PORT=\(port32) (0x\(String(format: "%04X", port32)))")
+        }
+    }
 
     private func handleTftVersionReply(_ frame: VehicleBLEFrame) {
         switch NinebotTftIdentityParser.parseVersion(frame: frame) {
@@ -774,6 +826,18 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
            frame.command == NinebotTftIdentityProtocol.cmdReadACK,
            frame.index == NinebotTftIdentityProtocol.indexVersion {
             handleTftVersionReply(frame)
+            return
+        }
+        if frame.src == NinebotTftIdentityProtocol.boardTFT,
+           frame.command == NinebotTftIdentityProtocol.cmdReadACK,
+           frame.index == 0xE3 {
+            handleTftWifiSsidReply(frame)
+            return
+        }
+        if frame.src == NinebotTftIdentityProtocol.boardTFT,
+           frame.command == NinebotTftIdentityProtocol.cmdReadACK,
+           frame.index == 0xF3 {
+            handleTftWifiOtaPortReply(frame)
             return
         }
         if frame.command == NinebotTelemetryRegister.cmdReadACK || frame.command == NinebotTelemetryRegister.cmdInitiativeReport {

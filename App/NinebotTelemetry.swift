@@ -40,6 +40,7 @@ struct NinebotTelemetrySnapshot: Equatable {
     var hasPower: Bool = false
     var hasBattery: Bool = false
     var hasRange: Bool = false
+    var isSimulated: Bool = false
     var updatedAt: TimeInterval = 0
 
     func isFresh(at now: TimeInterval = ProcessInfo.processInfo.systemUptime, maxAge: TimeInterval = 5.0) -> Bool {
@@ -135,6 +136,7 @@ final class NinebotTelemetryStore {
             case .singleMileage:
                 snapshot.tripDistanceKm = max(0, Double(rawI16) * 0.1)
             }
+            snapshot.isSimulated = false
             snapshot.updatedAt = now
             return (snapshot, Array(listeners.values))
         }
@@ -144,6 +146,18 @@ final class NinebotTelemetryStore {
         return true
     }
 
+    func updateSimulated(_ transform: (inout NinebotTelemetrySnapshot) -> Void,
+                         now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        let (updated, handlers): (NinebotTelemetrySnapshot, [(NinebotTelemetrySnapshot) -> Void]) = lock.withLock {
+            transform(&snapshot)
+            snapshot.isSimulated = true
+            snapshot.updatedAt = now
+            return (snapshot, Array(listeners.values))
+        }
+        for handler in handlers {
+            handler(updated)
+        }
+    }
 
     func reset() {
         let (updated, handlers): (NinebotTelemetrySnapshot, [(NinebotTelemetrySnapshot) -> Void]) = lock.withLock {

@@ -29,6 +29,7 @@ struct RadarLidarScan360: Equatable {
 /// Unified radar telemetry snapshot consumed by both the 360° stepless edge overlay and fullscreen radar page.
 struct RadarSnapshot: Equatable {
     var connected: Bool = false
+    var isSimulated: Bool = false
     var alarm: Bool = false
     var targets: [RadarLD2451Target] = []
     var lidar: RadarLidarScan360? = nil
@@ -52,7 +53,7 @@ protocol RadarDataSource: AnyObject {
     func stop()
 }
 
-/// Thread-safe shared store for live radar state.
+/// Thread-safe shared store for live/simulated radar state.
 final class RadarStore {
     static let shared = RadarStore()
 
@@ -122,7 +123,7 @@ enum C3RadarPacketParser {
     static func decodeLD2451Payload(_ data: Data, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> RadarSnapshot? {
         let bytes = [UInt8](data)
         if bytes.isEmpty {
-            return RadarSnapshot(connected: true,  alarm: false, targets: [], lidar: nil, updatedAt: now)
+            return RadarSnapshot(connected: true, isSimulated: false, alarm: false, targets: [], lidar: nil, updatedAt: now)
         }
         guard bytes.count >= 2 else { return nil }
         let count = Int(bytes[0])
@@ -146,7 +147,7 @@ enum C3RadarPacketParser {
                 trackID: UInt8(i + 1)
             ))
         }
-        return RadarSnapshot(connected: true,  alarm: alarm, targets: targets, lidar: nil, updatedAt: now)
+        return RadarSnapshot(connected: true, isSimulated: false, alarm: alarm, targets: targets, lidar: nil, updatedAt: now)
     }
 }
 

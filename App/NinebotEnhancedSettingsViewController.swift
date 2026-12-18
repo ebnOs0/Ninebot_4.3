@@ -51,6 +51,7 @@ final class NinebotEnhancedSettingsViewController: UITableViewController {
         cell.selectionStyle = .none
 
         switch rows[indexPath.section][indexPath.row] {
+        // Section 0: Fullscreen CarPlay, TFT OTA & Auto-Wake
         case (0, 2):
             cell.textLabel?.text = "靠近车辆自动启动"
             let sw = UISwitch(); sw.isOn = config.autoStartOnVehicleBLEWake
@@ -120,6 +121,8 @@ final class NinebotEnhancedSettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch rows[indexPath.section][indexPath.row] {
+        case (0, 0):
+            navigationController?.pushViewController(NinebotTftOtaViewController(), animated: true)
         case (0, 3):
             navigationController?.pushViewController(NinebotKeyMonitorViewController(), animated: true)
         case (1, 0):
@@ -136,6 +139,8 @@ final class NinebotEnhancedSettingsViewController: UITableViewController {
             }
             alert.addAction(UIAlertAction(title: "取消", style: .cancel))
             present(alert, animated: true)
+        case (3, 2):
+            editSimulatorAddress()
         case (5, 0):
             copyTftPartNumberOnly()
         case (5, 2):
@@ -152,6 +157,36 @@ final class NinebotEnhancedSettingsViewController: UITableViewController {
         }
     }
 
+    private func editSimulatorAddress() {
+        let coordinator = ProjectionSessionCoordinator.shared
+        let alert = UIAlertController(title: "Asuka 模拟器", message: "填入同一可信局域网内电脑的 IPv4 地址。下一次手动启动会将画面发送到该电脑，使用后自动恢复仪表。", preferredStyle: .alert)
+        alert.addTextField {
+            $0.keyboardType = .decimalPad
+            $0.placeholder = "模拟器显示的本机 IP"
+            $0.text = coordinator.simulatorAddress
+        }
+        alert.addAction(UIAlertAction(title: "仅下次使用", style: .default) { [weak self, weak alert] _ in
+            let raw = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let octets = raw.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+            guard octets.count == 4, octets.map({ String($0) }).joined(separator: ".") == raw,
+                  (octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1])) ||
+                   (octets[0] == 192 && octets[1] == 168)),
+                  raw != ReceiverConfiguration.wifiIPv4Address() else {
+                let error = UIAlertController(title: "地址无效", message: "请输入电脑的局域网 IPv4 地址。", preferredStyle: .alert)
+                error.addAction(UIAlertAction(title: "知道了", style: .default))
+                self?.present(error, animated: true)
+                return
+            }
+            coordinator.simulatorAddress = raw
+            self?.tableView.reloadData()
+        })
+        alert.addAction(UIAlertAction(title: "恢复仪表", style: .destructive) { [weak self] _ in
+            coordinator.simulatorAddress = nil
+            self?.tableView.reloadData()
+        })
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        present(alert, animated: true)
+    }
 
     private func presentFPSPicker(title: String, onSelect: @escaping (Int) -> Void) {
         let alert = UIAlertController(title: title, message: nil, preferredStyle: .actionSheet)

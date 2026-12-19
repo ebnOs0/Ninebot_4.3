@@ -4,7 +4,7 @@
 
 **MuoM1ng** · [抖音主页](https://www.douyin.com/user/MS4wLjABAAAA6FPt66V9QtKKYDpyu9GQuFowq9ngsZvLzkcKiFVJwFHjlJFLAc7USgD0J9qf-D7Y?from_tab_name=main)
 
-> **说明**：本仓库包含完整的刷固件功能源码（`NinebotTftOtaClient`、`NinebotTftOtaViewController`、`NinebotTftOtaSessionLogger`、`N3Container.c`、`ikcp.c`/`ikcp.h`），**不包含任何固件二进制文件（`.bin`）或私有签名密钥**。
+> **说明**：本仓库包含完整的刷固件功能源码（`NinebotTftOtaClient`、`NinebotTftOtaViewController`、`NinebotTftOtaSessionLogger`、`N3Container.c`、`ikcp.c`/`ikcp.h`）
 
 ## 在 iPhone 上构建
 
@@ -18,6 +18,7 @@ open Ninebot_4.3.xcodeproj
 在 Signing & Capabilities 选择自己的开发团队和可用的 Bundle ID，确认启用 Access WiFi Information。连接 iPhone（iOS 16 或更新版本）并运行应用。
 
 ## 刷写固件须知
+固件位于仓库/assets目录下，两个大小较小的为定制与恢复固件包，可配合手机软件进行刷写，大小较大的为原版全量固件包（不建议刷写！里面包含BL和BLE的底层，有风险）
 固件亲测在N3 85 2026版上有效，可随意刷入定制固件或刷回原版固件，一切刷写固件行为概不负责。
 
 ## 贡献与上游仓库

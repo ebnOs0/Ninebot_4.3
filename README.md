@@ -52,6 +52,7 @@ open Ninebot_4.3.xcodeproj
 - **CBX** ：感谢作为安卓版和Mz130的测试人员
 - **xmz28**：上游项目 [CarWithin](https://github.com/xmz28/CarWithin) 原作者（TDSCarKit 原生 iOS CarPlay 无线接收框架与底层协议栈）。完分感谢，本项目复用了作者的代码。：）
 - **ChaoFro** 感谢M95C固件贡献
+- **感谢Steam Wallpaper创意工坊的蓝某灵**借用了您的壁纸作为主题，如有侵权，请联系我删除。作者Steam主页：https://steamcommunity.com/profiles/76561198984749905
 - 上游社区贡献者：**Margele**、**ZaNgVVB**、**chang797**
 
 上游与参考项目：NinebotDash、[CarWithin](https://github.com/xmz28/CarWithin)、ninebotdebug。沿用 [AGPL-3.0](LICENSE)，第三方组件声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)、LICENSES 和各组件目录。

@@ -216,18 +216,19 @@ final class ReceiverViewController: UIViewController {
         ])
         stack.addArrangedSubview(videoCard)
 
-        for label in [wifiBadgeLabel,homeRateLabel,projectionRateLabel] {
+        for label in [wifiBadgeLabel,homeRateLabel,ringRateLabel,projectionRateLabel] {
             label.font = .systemFont(ofSize:14)
             label.textColor = .secondaryLabel
         }
         stack.addArrangedSubview(makeGroupedSection(title:"显示与固件",rows:[
-            makeGroupRow(icon:"photo",iconBg:.systemTeal,title:"主页壁纸帧率",customDetail:homeRateLabel,action:#selector(chooseHomeRate)),
+            makeGroupRow(icon:"circle.dashed",iconBg:.systemRed,title:"星环刷新率",customDetail:ringRateLabel,action:#selector(chooseRingRate)),
+            makeGroupRow(icon:"photo",iconBg:.systemTeal,title:"动态壁纸帧率",customDetail:homeRateLabel,action:#selector(chooseHomeRate)),
             makeGroupRow(icon:"speedometer",iconBg:.systemIndigo,title:"CarPlay 帧率",customDetail:projectionRateLabel,action:#selector(chooseProjectionRate)),
             makeGroupRow(icon:"chart.bar",iconBg:.systemBlue,title:"仪表性能日志",action:#selector(showAsukaPerformance)),
             makeGroupRow(icon:"arrow.down.circle.fill",iconBg:.systemOrange,title:"仪表固件刷写",action:#selector(openTftOta))
         ]))
         stack.addArrangedSubview(makeGroupedSection(title:"连接",rows:[
-            makeGroupRow(icon:"wave.3.right",iconBg:.systemGreen,title:"车辆蓝牙配对",action:#selector(openVehiclePairing)),
+            makeGroupRow(icon:"wave.3.right",iconBg:.systemGreen,title:"车辆配对与认证",action:#selector(openVehiclePairing)),
             makeGroupRow(icon:"wifi",iconBg:.systemBlue,title:"CarPlay Wi-Fi",customDetail:wifiBadgeLabel,action:#selector(openWiFiConfig))
         ]))
                 let author = UIButton(type: .system)
@@ -256,16 +257,38 @@ final class ReceiverViewController: UIViewController {
         present(alert, animated:true)
     }
     private let homeRateLabel = UILabel()
+    private let ringRateLabel = UILabel()
     private let projectionRateLabel = UILabel()
     @objc private func updateRates() {
-        homeRateLabel.text = HomeRateSync.shared.label
+        homeRateLabel.text = HomeRateSync.shared.label(.wallpaper)
+        ringRateLabel.text = HomeRateSync.shared.label(.ring)
         projectionRateLabel.text = "\(ProjectionDisplayConfigStore.shared.current.carPlayFPS) FPS"
+    }
+    @objc private func chooseRingRate() {
+        let a = UIAlertController(title:"星环刷新率", message:"适用于 Asuka 3.3。仅调整星环光弧，静止时不重复绘制。请停车并保持 CarPlay 投屏，或在 90 秒内启动投屏。同步时会短暂显示设置画面。确认后返回仪表主页查看，冷启动恢复 30 FPS。", preferredStyle:.alert)
+        for fps in HomeRateSync.Target.ring.options {
+            a.addAction(UIAlertAction(title:"\(fps) FPS", style:.default) { [weak self] _ in
+                let vehicle = NinebotTelemetryStore.shared.current
+                if vehicle.hasSpeed && !vehicle.isSimulated && vehicle.speedKmh > 0 {
+                    self?.showRingParkNotice()
+                    return
+                }
+                HomeRateSync.shared.select(fps, target:.ring)
+            })
+        }
+        a.addAction(UIAlertAction(title:"取消",style:.cancel))
+        present(a,animated:true)
+    }
+    private func showRingParkNotice() {
+        let a = UIAlertController(title:"请停车后设置", message:"车速为零时才能同步星环刷新率。", preferredStyle:.alert)
+        a.addAction(UIAlertAction(title:"好",style:.default))
+        present(a,animated:true)
     }
     @objc private func chooseHomeRate() { chooseRate(home:true) }
     @objc private func chooseProjectionRate() { chooseRate(home:false) }
     private func chooseRate(home:Bool) {
-        let a = UIAlertController(title:home ? "主页壁纸帧率" : "CarPlay 帧率",
-            message:home ? "仅适用于 Asuka 2.4。请停车后操作，保持投屏或在 90 秒内启动投屏。仪表将短暂显示同步画面。确认后退出投屏生效，仪表重启恢复 16 FPS。" : "调整手机向仪表发送画面的目标帧率。",preferredStyle:.alert)
+        let a = UIAlertController(title:home ? "动态壁纸帧率" : "CarPlay 帧率",
+            message:home ? "仅调整原版动态壁纸。请停车后操作，保持投屏或在 90 秒内启动投屏。仪表将短暂显示同步画面。确认后退出投屏生效，仪表重启恢复 16 FPS。" : "调整手机向仪表发送画面的目标帧率。",preferredStyle:.alert)
         for fps in (home ? [12,16,20,24] : ProjectionDisplayConfig.allowedFPSOptions) {
             a.addAction(UIAlertAction(title:"\(fps) FPS",style:.default) { _ in
                 if home { HomeRateSync.shared.select(fps) }
@@ -326,6 +349,17 @@ final class ReceiverViewController: UIViewController {
     // MARK: - Projection Control
 
     @objc private func toggleProjection() {
+        if needsFirstPairing {
+            let alert = UIAlertController(title: "首次连接车辆", message: "选择自己的车辆，按提示在车上确认。认证通过后，本机将保存配对凭据。", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "扫描并认证", style: .default) { [weak self] _ in self?.openVehiclePairing() })
+            alert.addAction(UIAlertAction(title: "仅使用 Wi-Fi 投屏", style: .default) { [weak self] _ in
+                guard let self, !self.coordinator.running, !self.coordinator.waitingForNetwork else { return }
+                self.coordinator.toggleProjection(allowUIAlert: true)
+            })
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+            present(alert, animated: true)
+            return
+        }
         coordinator.toggleProjection(allowUIAlert: true)
     }
 
@@ -423,6 +457,11 @@ final class ReceiverViewController: UIViewController {
         navigationController?.pushViewController(InstrumentSimulatorViewController(), animated: true)
     }
 
+    private var needsFirstPairing: Bool {
+        !coordinator.running && !coordinator.waitingForNetwork &&
+        coordinator.simulatorAddress == nil && coordinator.ninebotVehicle.garage.vehicles.isEmpty
+    }
+
     @objc private func openVehiclePairing() {
         let host = UIHostingController(rootView: NinebotVehiclePairingView(
             connection: coordinator.ninebotVehicle,
@@ -510,7 +549,7 @@ final class ReceiverViewController: UIViewController {
         heroVehicleLabel.text = vehName
         let qText = cfg.clampedJPEGQuality >= 0.995 ? "100%" : "\(Int(cfg.clampedJPEGQuality * 100))%"
         if !coordinator.running && !coordinator.waitingForNetwork {
-            heroStatusLabel.text = "已就绪 · 全屏 CarPlay"
+            heroStatusLabel.text = needsFirstPairing ? "首次连接 · 待配对" : "已就绪 · 全屏 CarPlay"
             heroSubLabel.text = "全屏 CarPlay · 480 × 272 · \(qText)"
         } else {
             heroStatusLabel.text = coordinator.statusTitle
@@ -533,7 +572,7 @@ final class ReceiverViewController: UIViewController {
         var cfg = UIButton.Configuration.filled()
         cfg.cornerStyle = .capsule
         cfg.imagePadding = 8
-        cfg.title = active ? (coordinator.waitingForNetwork ? "取消等待连接" : "停止投屏") : "启动九号 N3 投屏"
+        cfg.title = active ? (coordinator.waitingForNetwork ? "取消等待连接" : "停止投屏") : (needsFirstPairing ? "首次连接与认证" : "启动九号 N3 投屏")
         cfg.image = UIImage(systemName: active ? "stop.fill" : "play.fill")
         cfg.baseBackgroundColor = active ? .systemRed : .systemBlue
         cfg.baseForegroundColor = .white

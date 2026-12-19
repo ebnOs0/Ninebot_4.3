@@ -99,6 +99,9 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     private var pendingProjection: NinebotVehicle?
     private var pendingRePair: NinebotVehicle?
     private var autoPairOnPrecomm = false
+    // Explicit consent belongs only to the selected peripheral and this attempt.
+    private var firstPairing = FirstVehiclePairing()
+    private var replaceCandidate = false
     private var rePairScanTargetID: UUID?
     private var wantsSession = false
     private var scanRequested = false
@@ -528,7 +531,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                                      serialLength: advertisement.serialNumberLength)
         stopScan()
         begin(.pairing, vehicle: vehicle)
-        connectPeripheral(found)
+        connectPeripheral(found, ownerInitiated: true)
     }
 
     private func begin(_ purpose: Purpose, vehicle: NinebotVehicle) {
@@ -553,6 +556,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     private func startPendingRePair() {
         guard peripheral == nil, let vehicle = pendingRePair else { return }
         pendingRePair = nil
+        replaceCandidate = true
         autoPairOnPrecomm = true
         begin(.pairing, vehicle: vehicle)
         if let item = peripherals[vehicle.id] ?? central.retrievePeripherals(withIdentifiers: [vehicle.id]).first {
@@ -573,7 +577,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         }
     }
 
-    /// Explicit UI action only. Neither state restoration nor authentication failure
+    /// Requires the owner’s explicit pairing action. Neither restoration nor authentication failure
     /// is permitted to call SET_PWD or generate a replacement key automatically.
     func beginPairing(forceNew: Bool = false) {
         guard canBeginPairing, let selection = attemptVehicle, let authParameter else { return }
@@ -695,10 +699,11 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         else if devices.count < 100 { devices.append(device) }
     }
 
-    private func connectPeripheral(_ item: CBPeripheral) {
+    private func connectPeripheral(_ item: CBPeripheral, ownerInitiated: Bool = false) {
         guard central.state == .poweredOn, wantsSession, let selection = attemptVehicle,
               item.identifier == selection.id, Advertisement.canAttemptLocalAuthentication(version: selection.protocolVersion) else { return }
         resetAttempt()
+        if ownerInitiated && purpose == .pairing { firstPairing.authorize(selection.id) }
         peripheral = item
         peripherals[item.identifier] = item
         item.delegate = self
@@ -743,6 +748,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                 staleKeyVehicleID = selection.id
                 staleKeyVehicleName = selection.name
             }
+            firstPairing.inspect(selection.id, known: garage.vehicles.contains { $0.id == selection.id },
+                                 hasStoredKey: record.confirmedKey != nil || record.pendingKey != nil)
             candidateKeys = autoPairOnPrecomm ? [] : authenticationAttempts.remaining(from: record.authenticationCandidates)
             logBLE("开始 0x5B PRE_COMM：nameLen=\(nameBytes.count) · confirmed=\(record.confirmedKey?.count ?? 0)B · pending=\(record.pendingKey?.count ?? 0)B(ack=\(record.pendingWriteAcknowledged)) · candidates=\(candidateKeys.count) · autoPair=\(autoPairOnPrecomm)")
             retries = 0
@@ -907,10 +914,12 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                         fail(CWL("此车需要重新配对。请停止投屏，再打开「车辆配对」。"), retryable: false)
                         return
                     }
-                    if autoPairOnPrecomm {
+                    if autoPairOnPrecomm || firstPairing.consume(attemptVehicle?.id, validIndex: frame.index <= 1) {
                         autoPairOnPrecomm = false
-                        transition(.needsPairing, CWL("正在下发配对请求…"))
-                        beginPairing(forceNew: true)
+                        let fresh = replaceCandidate
+                        replaceCandidate = false
+                        transition(.needsPairing, CWL("正在发起配对，请等待车机提示…"))
+                        beginPairing(forceNew: fresh)
                     } else {
                         wantsSession = false
                         transition(.needsPairing, CWL("点击「建立本机配对」，然后按一下车上的 P 键确认。"))
@@ -946,11 +955,10 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                     candidateKeys.removeAll()
                     logBLE("0x5D 认证成功！purpose=\(purpose == .pairing ? "pairing" : "projection")")
                     if purpose == .pairing {
-                        let alreadySelected = garage.selected?.id == selection.id
-                        updateGarage { $0.save(selection) }
-                        finishDisconnect(message: alreadySelected
-                            ? CWL("配对完成。现在可以直接启动投屏。")
-                            : CWL("配对完成。请在「已配对车辆」中选择这台车。"))
+                        updateGarage { $0.saveAuthenticated(selection) }
+                        finishDisconnect(message: garage.selected?.id == selection.id
+                            ? CWL("认证通过，配对凭据已保存。返回首页即可启动投屏。")
+                            : CWL("认证通过，配对凭据已保存。请在「已配对车辆」中选择这台车。"))
                     } else if purpose == .projection && wantsSession {
                         requestNavigation()
                         scheduleAutoTftIdentityRead(delaySeconds: 0.25, trigger: "post-auth")
@@ -1137,6 +1145,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     }
 
     private func resetAttempt() {
+        firstPairing = FirstVehiclePairing()
         epoch &+= 1
         deadlineTask?.cancel()
         retryTask?.cancel()
@@ -1245,6 +1254,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     }
 
     private func finishAttempt() {
+        firstPairing = FirstVehiclePairing()
+        replaceCandidate = false
         wantsSession = false
         purpose = nil
         attemptVehicle = nil

@@ -23,6 +23,12 @@ struct NinebotVehicleSelection: Codable, Equatable {
         }
     }
 
+    mutating func saveAuthenticated(_ vehicle: NinebotVehicle) {
+        let first = vehicles.isEmpty
+        save(vehicle)
+        if first { select(vehicle.id) }
+    }
+
     mutating func select(_ id: UUID?) {
         guard id == nil || vehicles.contains(where: { $0.id == id }) else { return }
         selectedID = id

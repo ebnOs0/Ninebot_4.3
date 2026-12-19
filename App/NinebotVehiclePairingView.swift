@@ -6,6 +6,8 @@ struct NinebotVehiclePairingView: View {
     let locked: Bool
     @State private var vehicleToForget: NinebotVehicle?
     @State private var confirmsRemoval = false
+    @State private var scannedOnEntry = false
+    @State private var selectedDevice: NinebotVehicleConnection.Device?
 
     private var isNormalScanActive: Bool {
         connection.isScanning && connection.canScan
@@ -109,6 +111,20 @@ struct NinebotVehiclePairingView: View {
         }
         .navigationTitle(CWL("车辆配对"))
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard !locked, !scannedOnEntry, connection.garage.vehicles.isEmpty,
+                  connection.canScan, !connection.isScanning else { return }
+            scannedOnEntry = true
+            connection.startScan()
+        }
+        .alert(item: $selectedDevice) { device in
+            Alert(title: Text("连接并认证这台车？"),
+                  message: Text("请确认「\(device.name)」是你的车辆。本机会先验证已保存的配对凭据。首次配对请等车机就绪后再按 P 键。"),
+                  primaryButton: .default(Text("连接并认证")) {
+                      guard !locked else { return }
+                      connection.connectForPairing(device)
+                  }, secondaryButton: .cancel(Text("取消")))
+        }
         .onDisappear { if !locked { connection.cancelPairing() } }
         .confirmationDialog(CWL("删除本机配对记录？"), isPresented: $confirmsRemoval, titleVisibility: .visible,
                             presenting: vehicleToForget) { vehicle in
@@ -374,7 +390,7 @@ struct NinebotVehiclePairingView: View {
                 } else {
                     ForEach(connection.devices) { device in
                         Button {
-                            connection.connectForPairing(device)
+                            selectedDevice = device
                         } label: {
                             HStack(spacing: 14) {
                                 SettingsIconBadge(symbol: "scooter",
@@ -423,8 +439,8 @@ struct NinebotVehiclePairingView: View {
                 icon: ("hand.tap.fill", .systemGreen)
             )
             guideRow(
-                CWL("3. 选中自动连接"),
-                description: CWL("配对完成后在「已配对车辆」勾选车辆，启动投屏时会自动开启仪表导航。"),
+                CWL("3. 保存配对凭据"),
+                description: CWL("认证通过后，配对凭据保存在本机钥匙串，首辆车自动选中。返回首页即可启动投屏。其他车辆可在「已配对车辆」中切换。"),
                 icon: ("checkmark.circle.fill", .systemTeal)
             )
         } header: {

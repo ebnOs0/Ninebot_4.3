@@ -228,8 +228,9 @@ final class NinebotOutput {
                             continue
                         }
                         if subtype == 8, response.count == 16, response[0] == 0x88,
-                           response[2] == 0, response[3] == 3, Array(response[8...12]) == [78,51,72,90,1],
-                           let r = rateRequest, response[13] == r.nonce, Int(response[14]) == r.fps,
+                           response[2] == 0, response[3] == 3, response[8...11].elementsEqual([78,51,72,90]),
+                           let r = rateRequest, response[12] == r.target.rawValue, response[15] == 0,
+                           HomeRateSync.shared.current(r), now < r.expiry, response[13] == r.nonce, Int(response[14]) == r.fps,
                            now - rateStart <= 2 {
                             HomeRateSync.shared.finish(r,confirmed:true)
                             rateRequest = nil

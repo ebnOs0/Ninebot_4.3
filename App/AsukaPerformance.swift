@@ -18,7 +18,7 @@ final class AsukaPerformance: @unchecked Sendable {
             let j = 16 + i * 16
             guard Int(b[j+4])*256 + Int(b[j+5]) >= 1000,
                   b[j+12] <= 100, b[j+13] <= 5,
-                  [12,16,20,24].contains(Int(b[j+14])), b[j+15] <= (b[12] == 2 ? 101 : 0) else { return false }
+                  [12,16,20,24,30].contains(Int(b[j+14])), b[j+15] <= (b[12] == 2 ? 101 : 0) else { return false }
         }
         return true
     }
@@ -52,11 +52,11 @@ final class AsukaPerformance: @unchecked Sendable {
             let cpu = b[j+15] == 0 ? "—" : "\(Int(b[j+15])-1)%"
             if i == 0 {
                 lines.append("壁纸目标 \(b[j+14]) FPS · 界面循环 \(Int(Double(word(j+6))/dt)) 次/秒")
-                lines.append("页面 · 壁纸/投屏 FPS · CPU · 界面 · 间隔")
+                lines.append("页面 · 主页更新/投屏 FPS · CPU · 界面 · 间隔")
             }
             lines.append("\(pages[Int(b[j+13])])  \(fps(b[j+8]))/\(fps(b[j+9]))  \(cpu)  \(b[j+12])%  \(word(j+10))ms")
         }
-        lines.append("按结束页从新到旧。CPU 按主控非空闲时间估算，— 表示不可用。界面耗时含等待，间隔取最大值。")
+        lines.append("主页更新包含星环局部绘制或动态壁纸换帧，非屏幕物理刷新率。按结束页从新到旧。CPU 按主控非空闲时间估算，— 表示不可用。界面耗时含等待，间隔取最大值。")
         return lines.joined(separator:"\n")
     }
 }

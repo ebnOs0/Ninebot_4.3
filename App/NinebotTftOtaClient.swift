@@ -37,6 +37,16 @@ struct NinebotTftFirmwareInspection: Equatable {
 
 enum NinebotTftFirmwareValidator {
     static func partitionCount(_ data: Data) -> Int {
+        // A simulator build can share both partition names with the hardware candidate.
+        let simulatorDigests: Set<String> = [
+            "7cd2ed526aeda89ee67fd82127301f393a9734906d62bfd44c81137800dd303d",
+            "2d705f18a8b9b83edcc04a454b8cab08bd7307d17f9e24676f02fd0bbf31033f",
+            "1231f5686eb4c48e981ed144a7e5714960f2e6e3ce4d7c3f64fb830cb791cd06",
+            "3f9b7fe181400db04b5aeee25d9c3ccf75985d9643f959122b21782ea66dc850"
+        ]
+        if simulatorDigests.contains(SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined()) {
+            return -5
+        }
         var copy = data
         return copy.withUnsafeMutableBytes { ptr in
             Int(n3InspectOTA(ptr.bindMemory(to: UInt8.self).baseAddress, ptr.count))
@@ -66,6 +76,7 @@ enum NinebotTftFirmwareValidator {
         let count = partitionCount(data)
         let kind: NinebotTftFirmwareKind
         switch count {
+        case -5: kind = .rejected("这是模拟器专用固件，禁止刷入车辆。")
         case -4: kind = .rejected("含 BL、BLE、未知分区或不支持的资源路径，整包已拒绝。")
         case -2: kind = .rejected("固件容器或分区损坏，请重新获取。")
         case ...0: kind = .rejected("无法确认 N3 仪表固件结构，已阻止写入。")

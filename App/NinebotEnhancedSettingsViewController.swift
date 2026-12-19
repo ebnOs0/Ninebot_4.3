@@ -41,7 +41,12 @@ final class NinebotEnhancedSettingsViewController: UITableViewController {
 
     // MARK: - Table Data Source
 
-    private let sections = ["投屏","雷达","头盔提示音","车主认证"]
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        guard section == sections.count - 1 else { return nil }
+        return "首次连接请从首页「车辆配对与认证」进入。按 P 键完成本机配对无需导入 JSON。此处仅用于单独的 V3 车主凭据。"
+    }
+
+    private let sections = ["投屏","雷达","头盔提示音","V3 车主认证（可选）"]
     private let rows = [[(0,2),(3,1)],[(4,0),(4,1)],[(1,1),(1,0)],[(6,0),(6,1),(6,2)]]
     override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { sections[section] }

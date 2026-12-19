@@ -133,7 +133,8 @@ class TftLoopbackTest {
     }
     @Test fun stock()=exercise(firmware("N3_AUDIT_STOCK",3594376),Mode.NORMAL)
     @Test fun custom()=exercise(firmware("N3_AUDIT_CUSTOM",7586312),Mode.NORMAL)
-    @Test fun customResume()=exercise(firmware("N3_AUDIT_CURRENT",7960328),Mode.RESUME)
+    @Test fun v38Full()=exercise(firmware("N3_AUDIT_CURRENT",7952648),Mode.NORMAL)
+    @Test fun customResume()=exercise(firmware("N3_AUDIT_CURRENT",7952648),Mode.RESUME)
     @Test fun burst()=exercise(ByteArray(71001),Mode.RETRY)
     @Test fun rejectAfterLateWrite()=exercise(ByteArray(2049),Mode.LATE_ERROR)
     @Test fun genuineVerifyAfterLateWrite()=exercise(ByteArray(2049),Mode.LATE_OK)

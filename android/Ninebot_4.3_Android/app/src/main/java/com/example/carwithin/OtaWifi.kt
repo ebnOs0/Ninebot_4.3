@@ -54,6 +54,8 @@ internal class OtaWifi(
 
     init { require(direct!=null || network!=null) { "请连接仪表 Wi-Fi 或 Wi-Fi Direct，核实地址" } }
 
+    fun disconnect() = state.disconnect()
+
     fun watch() {
         // P2P is held by WifiP2pManager; some devices expose only a local interface.
         if(network==null) return

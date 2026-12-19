@@ -181,7 +181,7 @@ class ProjectionService : Service() {
         canReconnect: Boolean = false,
         host: LocalCarLifeHost? = null,
     ): Boolean {
-        if (ota.flashing) return false
+        if (ota.flashing || ota.themeBusy) return false
         if (source != null) return false
         if (state.value.testPattern) stopOutput()
         keepRunning()
@@ -281,7 +281,7 @@ class ProjectionService : Service() {
     }
 
     internal fun startOutput(testPattern: Boolean) {
-        if(ota.flashing) return
+        if(ota.flashing || ota.themeBusy) return
         val target = route ?: return
         if (needsVehicleNavigation && (!vehicleNavigationReady || target.target() != pairedVehicleTarget())) return
         if ((!testPattern && source == null) || output != null) return

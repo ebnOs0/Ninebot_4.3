@@ -1,8 +1,16 @@
-# Ninebot_4.3 Android 0.1.3
+# Ninebot_4.3 Android 0.1.4
 
 仅供本机和离线测试。当前版本包含真实写入代码。请勿在实车上点击立即开始刷写或立即还原原厂。
 
 以本机 Ninebot_4.3/App 为界面和 OTA 基线，CarLife、视频解码和 Wi-Fi Direct 源自上游 CarWithin 开源实现并适配多品牌本机车联组件。包名 `com.muom1ng.n3`。保留 AGPL-3.0 与第三方声明。未修改 iPhone 工程。
+
+## 0.1.4 · Asuka V38 主题与升级
+
+- 首页进入「自定义主题壁纸」，选择含 compiled/active.rfs 的 .nbtheme，或从相册制作 480×272 静态壁纸。支持预览、导出、推送和恢复内置主题。导出已导入的主题时保留整个原始包。
+- 先解压外层下载包。只有 .nbtheme 是可导入主题，主题设计 Skill ZIP 和固件 BIN 均不能当作主题使用。主题文件上限 4 MiB，仪表资源上限 2 MiB。
+- 主题传输需要仪表支持 TCP 16870。请停稳、结束投屏，连接仪表 Wi-Fi 或 Wi-Fi Direct 并保持应用在前台。主题推送与固件刷写互斥。若提交期间失联，先核对仪表当前主题，避免重复操作。
+- 「仪表固件刷写」独立使用 TCP 16868，保留 V3 窗口确认、续传、校验和重启前检查，增加已知模拟器包拦截。不要将模拟器文件用于实车。
+- [V38 候选包和主题设计 Skill](https://github.com/topangag/Ninebot_4.3/releases/tag/1.0.14) · [Android 0.1.4 预发布版](https://github.com/topangag/Ninebot_4.3/releases/tag/android-v0.1.4)
 
 ## 0.1.3 多品牌 CarLife 适配
 

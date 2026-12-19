@@ -45,6 +45,11 @@ internal data class PackageInfo(val stock:Boolean,val size:Int,val count:Int,val
     val label get() = "${if(stock) "原厂 1945 OS" else "定制固件"} · $count 分区 · ${size} B · ${(size+127)/128} 包"
     companion object {
         private val simulatorHashes=setOf(
+            "1d0e8ae30375fae54f6d8a46eb410e302ec4c9cef26c933ec1e3446301650f05",
+            "2e4c78eaeb9e3e311c917fc62df8873ea15b406f2d530b9322d3772624e6659a",
+            "5c196af755c3c51cdf107cd54c0877c989a86bf5f3c4f2b93b3ed49de0a666b3",
+            "983f59ca6dcb0ffa6c7166b9faf34bd68bcfb4316f626a4a8c036fdf8b9c2f8c",
+            "f1fc5486dfc59fecc952ba55f1708ac67a8aa04365c5a2aa34b5a1b804fc4750",
             "0940a1be8731ddbeecb0cd53b742b5569aa9ee74213c3c5781cf3171cc8f6a04",
             "1231f5686eb4c48e981ed144a7e5714960f2e6e3ce4d7c3f64fb830cb791cd06",
             "250f9c700be9ad0ce1a5c5cb519d43cd84d55f8490d6802e69f47a62279c2026",
@@ -124,7 +129,38 @@ internal class TftController(private val service:ProjectionService) {
     @Volatile private var committingFlag=false
     @Synchronized private fun commit() { ensureRunning(); committingFlag=true; main.post { committing=true } }
     private val main=Handler(Looper.getMainLooper())
-    fun shutdown() { cancel();scope.cancel() }
+    @Volatile private var themeWifi: OtaWifi? = null
+    @Volatile private var stopped = false
+    fun stopThemeTransfer() { themeWifi?.disconnect() }
+    var themeBusy by mutableStateOf(false)
+        private set
+
+    // Enter and leave on Main, sharing the same gate as firmware imports and OTA.
+    suspend fun themeTransfer(address: String, action: (OtaWifi) -> Pair<Int,Int>): Pair<Int,Int> =
+        withContext(Dispatchers.Main.immediate) {
+            check(!stopped && !busy) { "仪表正在传输，请稍后重试" }
+            check(!service.state.value.carLifeRunning && !service.state.value.outputRunning) { "请先停止投屏并返回仪表主页" }
+            check((service.vehicleBle.readings.value.speed ?: 0.0) <= 0.5) { "请停车后再更换主题" }
+            Gate.endpoint(address, CustomThemeEngine.TCP_PORT)
+            busy=true
+            themeBusy=true
+            try {
+                withContext(Dispatchers.IO) {
+                    OtaWifi(service,InetAddress.getByName(address)).use { wifi ->
+                        themeWifi=wifi
+                        ensureActive()
+                        check(!stopped) { "仪表服务已停止" }
+                        wifi.watch()
+                        action(wifi)
+                    }
+                }
+            } finally {
+                themeWifi=null
+                themeBusy=false
+                busy=false
+            }
+        }
+    fun shutdown() { stopped=true;stopThemeTransfer();cancel();scope.cancel() }
     @Synchronized fun cancel() { if(!committingFlag) { cancelled=true;runCatching { active?.close() } } }
     private fun ensureRunning() { check(!cancelled) { "已取消" } }
     fun gate():Gate {

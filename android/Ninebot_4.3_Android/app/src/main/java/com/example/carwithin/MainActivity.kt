@@ -205,11 +205,12 @@ class MainActivity : ComponentActivity() {
         var choosingHost by remember { mutableStateOf(false) }
         var tick by remember { mutableStateOf(0) }
         LaunchedEffect(Unit) { while(true) { delay(500);tick++ } }
-        LaunchedEffect(ota.flashing) {
+        LaunchedEffect(ota.flashing, ota.themeBusy) {
             if(ota.flashing) {
                 page="仪表固件刷写"
                 window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            } else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else if (ota.themeBusy) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         BackHandler(page!=home) { if(!ota.busy) page=home }
         if(page=="全屏") {
@@ -235,6 +236,7 @@ class MainActivity : ComponentActivity() {
                             Text("请仅选择自己的车辆。等到车机已就绪后再短按 P 键。重新配对可能使原有密钥失效，请在停车时操作。")
                         }
                         "CarLife Wi-Fi" -> Output(service,state)
+                        "自定义主题壁纸" -> CustomThemeScreen(service)
                         "仪表固件刷写" -> Firmware(service)
                         "仪表投屏诊断" -> {
                             Group("本次会话") {
@@ -286,6 +288,8 @@ class MainActivity : ComponentActivity() {
                                 Setting(Icons.Outlined.Build,Green,"仪表投屏诊断") { page="仪表投屏诊断" }
                                 Rule()
                                 Setting(Icons.AutoMirrored.Outlined.List,Blue,"仪表性能日志") { dialog=Asuka.summary() }
+                                Rule()
+                                Setting(Icons.Outlined.Settings,UiColor(0xff00c8e8),"自定义主题壁纸","热加载") { page="自定义主题壁纸" }
                                 Rule()
                                 Setting(Icons.Outlined.Build,Orange,"仪表固件刷写") { page="仪表固件刷写" }
                             }

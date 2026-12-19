@@ -46,8 +46,8 @@ final class NinebotEnhancedSettingsViewController: UITableViewController {
         return "首次连接请从首页「车辆配对与认证」进入。按 P 键完成本机配对无需导入 JSON。此处仅用于单独的 V3 车主凭据。"
     }
 
-    private let sections = ["投屏","雷达","头盔提示音","V3 车主认证（可选）"]
-    private let rows = [[(0,2),(3,1)],[(4,0),(4,1)],[(1,1),(1,0)],[(6,0),(6,1),(6,2)]]
+    private let sections = ["投屏与主题","雷达","头盔提示音","V3 车主认证（可选）"]
+    private let rows = [[(0,2),(3,1),(0,4)],[(4,0),(4,1)],[(1,1),(1,0)],[(6,0),(6,1),(6,2)]]
     override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { sections[section] }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows[section].count }
@@ -65,6 +65,12 @@ final class NinebotEnhancedSettingsViewController: UITableViewController {
                 ProjectionSessionCoordinator.shared.ninebotVehicle.syncPassiveAutoWake()
             }, for: .valueChanged)
             cell.accessoryView = sw
+        case (0, 4):
+            cell.textLabel?.text = "自定义主题壁纸"
+            cell.textLabel?.textColor = UIColor(red: 0, green: 229/255, blue: 1, alpha: 1)
+            cell.detailTextLabel?.text = ".nbtheme / 热加载"
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
         // Section 1: Spatial Helmet Audio (Audio-Only)
         case (1, 0):
             cell.textLabel?.text = "空间音频校准"
@@ -130,6 +136,8 @@ final class NinebotEnhancedSettingsViewController: UITableViewController {
             navigationController?.pushViewController(NinebotTftOtaViewController(), animated: true)
         case (0, 3):
             navigationController?.pushViewController(NinebotKeyMonitorViewController(), animated: true)
+        case (0, 4):
+            navigationController?.pushViewController(CustomThemeViewController(), animated: true)
         case (1, 0):
             navigationController?.pushViewController(HelmetAudioCalibrationViewController(), animated: true)
         case (3, 0):

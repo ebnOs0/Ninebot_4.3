@@ -1,0 +1,123 @@
+{
+  "theme_id": 20261219,
+  "keep_stock_safety_bar": true,
+  "shift_pause_anim": true,
+  "background": {
+    "mode": "solid",
+    "fps": 12,
+    "frame_count": 0,
+    "roi": [0, 0, 480, 272],
+    "color": "#0A0F1A"
+  },
+  "palette": [
+    "#57E6C1",
+    "#FF5630",
+    "#4CC9FF",
+    "#F5F7FA",
+    "#8CA0B8",
+    "#FFA424",
+    "#162235"
+  ],
+  "widgets": [
+    {
+      "name": "SOC Bar Track",
+      "type": "box",
+      "prop": "none",
+      "visible": true,
+      "opa": 220,
+      "x": 28,
+      "y": 236,
+      "w": 424,
+      "h": 12,
+      "radius": 6,
+      "color": "#162235"
+    },
+    {
+      "name": "SOC Bar Fill",
+      "type": "bar",
+      "prop": "soc",
+      "visible": true,
+      "opa": 255,
+      "x": 28,
+      "y": 236,
+      "w": 424,
+      "h": 12,
+      "min": 0,
+      "max": 100,
+      "color": "#57E6C1"
+    },
+    {
+      "name": "High Beam",
+      "type": "icon",
+      "prop": "lamp_high",
+      "visible": false,
+      "opa": 255,
+      "x": 226,
+      "y": 14,
+      "w": 28,
+      "h": 24,
+      "asset_base": 0,
+      "asset_count": 1
+    },
+    {
+      "name": "Left Turn",
+      "type": "icon",
+      "prop": "turn_l",
+      "visible": false,
+      "opa": 255,
+      "x": 16,
+      "y": 14,
+      "w": 28,
+      "h": 24,
+      "asset_base": 1,
+      "asset_count": 1
+    },
+    {
+      "name": "Right Turn",
+      "type": "icon",
+      "prop": "turn_r",
+      "visible": false,
+      "opa": 255,
+      "x": 436,
+      "y": 14,
+      "w": 28,
+      "h": 24,
+      "asset_base": 2,
+      "asset_count": 1
+    }
+  ],
+  "rules": [
+    {
+      "widget": 1,
+      "prop": "soc",
+      "op": "<=",
+      "threshold": 20,
+      "action": "set_color",
+      "param": 1
+    },
+    {
+      "widget": 2,
+      "prop": "lamp_high",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 3,
+      "prop": "turn_l",
+      "op": "==",
+      "threshold": 1,
+      "action": "blink",
+      "param": 700
+    },
+    {
+      "widget": 4,
+      "prop": "turn_r",
+      "op": "==",
+      "threshold": 1,
+      "action": "blink",
+      "param": 700
+    }
+  ]
+}

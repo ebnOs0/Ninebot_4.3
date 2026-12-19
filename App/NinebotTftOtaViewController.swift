@@ -523,6 +523,10 @@ final class NinebotTftOtaViewController: UITableViewController, UIDocumentPicker
 
     private func startFlash(asStockRestore: Bool, expectedInspection: NinebotTftFirmwareInspection) {
         guard !isFlashing else { return }
+        guard CustomThemeEngine.instrumentTransfer.wait(timeout: .now()) == .success else {
+            showAlert(title: "仪表传输中", message: "请等待主题传输或固件刷写结束。")
+            return
+        }
 
         let title = asStockRestore ? "Restore Stock 1945" : "Flash \(expectedInspection.kind.shortLabel)"
         logger.beginSession(title: title, metadata: currentEnvironmentMetadata())
@@ -548,6 +552,7 @@ final class NinebotTftOtaViewController: UITableViewController, UIDocumentPicker
         let port = targetPort
 
         flashTask = Task { [weak self] in
+            defer { CustomThemeEngine.instrumentTransfer.signal() }
             guard let self else { return }
             defer {
                 Task { @MainActor [weak self] in
@@ -607,22 +612,22 @@ final class NinebotTftOtaViewController: UITableViewController, UIDocumentPicker
                     events: events
                 )
 
-                self.logger.endSession(outcome: "SUCCESS (\(verifiedInfo.kind.shortLabel))")
+                self.logger.endSession(outcome: "RESET_SENT_BOOT_UNVERIFIED (\(verifiedInfo.kind.shortLabel))")
                 self.showAlert(
-                    title: asStockRestore ? "✅ 原厂 1945 还原完成" : "✅ 刷写与校验全部完成",
-                    message: "仪表已通过全包 MD5/CRC 校验并开始重启切槽。\n\n请保持整车通电至少 30 秒等待首次启动与槽位提交。\n\n完整日志已保存：\(self.logger.activeLogURL?.lastPathComponent ?? "")"
+                    title: "校验通过，已发送重启指令",
+                    message: "尚未确认仪表已启动或提交新槽。请保持整车通电至少 30 秒，确认仪表正常启动并核对版本。\n\n日志：\(self.logger.activeLogURL?.lastPathComponent ?? "")"
                 )
             } catch is CancellationError {
-                self.stageText = "已取消刷写（传输未完成，仪表不会安装或切换槽位）"
+                self.stageText = "已取消，仪表状态待确认"
                 self.logger.endSession(outcome: "CANCELLED_BY_USER (acked=\(self.progressSnapshot?.ackedPackets ?? 0))")
-                self.showAlert(title: "已安全取消刷写", message: "传输已中止。由于未通过全包校验，仪表不会安装本次数据，详细日志已保存。")
+                self.showAlert(title: "已取消刷写", message: "请保持供电并确认仪表状态，详细日志已保存。")
             } catch {
                 let msg = error.localizedDescription
                 self.stageText = "❌ \(msg)"
                 self.logger.endSession(outcome: "FAILED: \(msg) (acked=\(self.progressSnapshot?.ackedPackets ?? 0))")
                 self.showAlert(
-                    title: "刷写未完成（已安全中止）",
-                    message: "\(msg)\n\n如因网络波动中断，直接再次点击刷写即可断点续传。您可在下方「查看 / 分享本次详细日志」导出完整记录。"
+                    title: "刷写结果待确认",
+                    message: "\(msg)\n\n请保持供电，核对仪表状态并保留本次日志。"
                 )
             }
         }
@@ -631,7 +636,7 @@ final class NinebotTftOtaViewController: UITableViewController, UIDocumentPicker
     private func confirmCancelActiveFlash() {
         let alert = UIAlertController(
             title: "取消正在进行的刷写？",
-            message: "取消后将立即断开 TCP 16868。只要仪表尚未收到全包校验与重启指令，原系统完全不受影响；下次重试可断点续传。",
+            message: "取消会中止手机端传输，已写入的数据不会自动撤销。请保持供电，等待确认仪表状态。",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "继续刷写", style: .cancel))

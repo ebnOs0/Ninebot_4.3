@@ -1,5 +1,9 @@
 # Ninebot_4.3
 
+> **[iOS 1.0.14 Build 54 与 Asuka V38 预发布版](https://github.com/topangag/Ninebot_4.3/releases/tag/1.0.14)** 适用于 N3 4.3 英寸 1945 基线。仅通过电脑测试，尚未完成实车升级、回滚及官方 App 兼容性验证。下文历史车型测试结果不涵盖 V38。
+>
+> [固件源码和验证说明](firmware/V38/) · [自定义主题设计 Skill](skills/nbtheme-creator-pack/SKILL.md) · [下载 Skill ZIP](https://github.com/topangag/Ninebot_4.3/releases/download/1.0.14/nbtheme-creator-pack.zip)
+
 面向九号 N3 4.3 英寸仪表的手机配套应用完整源码，包含 **iOS（iPhone）版** 与 **Android（安卓）版**，提供 CarPlay / CarLife 投屏（正在适配）、车辆蓝牙配对以及 **TFT 固件刷写（OTA）工具模块**。
 
 - **iOS / iPhone 版**：位于仓库根目录，Release 标签为 `1.0.x`（`.ipa`）
@@ -21,8 +25,8 @@ open Ninebot_4.3.xcodeproj
 在 Signing & Capabilities 选择自己的开发团队和可用的 Bundle ID，确认启用 Access WiFi Information。连接 iPhone（iOS 16 或更新版本）并运行应用。
 
 ## 刷写固件须知
-固件位于仓库/assets目录下，三个大小较小的为定制（两个ASUKA）与恢复（Stock）固件包，可配合手机软件进行刷写，大小较大的为原版全量固件包（不建议刷写！里面包含BL和BLE的底层，有风险，作者没试过刷写原版固件包！）
-固件亲测在N3 85 2026版上有效，可随意刷入定制固件或刷回原版固件，一切刷写固件行为概不负责。
+固件位于仓库/assets目录下，较小的文件为定制（ASUKA）与恢复（Stock）固件包，可配合手机软件进行刷写，大小较大的为原版全量固件包（不建议刷写！里面包含BL和BLE的底层，有风险，作者没试过刷写原版固件包！）
+历史版本的实测结果仅适用于当时的车型和版本。刷写前请核对目标、版本及恢复条件。
 
 ## 支持状态
 ### 车型适配情况（九号 4.3 英寸全彩屏）

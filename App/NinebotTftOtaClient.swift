@@ -39,6 +39,9 @@ enum NinebotTftFirmwareValidator {
     static func partitionCount(_ data: Data) -> Int {
         // A simulator build can share both partition names with the hardware candidate.
         let simulatorDigests: Set<String> = [
+            "2e4c78eaeb9e3e311c917fc62df8873ea15b406f2d530b9322d3772624e6659a",
+            "983f59ca6dcb0ffa6c7166b9faf34bd68bcfb4316f626a4a8c036fdf8b9c2f8c",
+            "5c196af755c3c51cdf107cd54c0877c989a86bf5f3c4f2b93b3ed49de0a666b3",
             "7cd2ed526aeda89ee67fd82127301f393a9734906d62bfd44c81137800dd303d",
             "2d705f18a8b9b83edcc04a454b8cab08bd7307d17f9e24676f02fd0bbf31033f",
             "1231f5686eb4c48e981ed144a7e5714960f2e6e3ce4d7c3f64fb830cb791cd06",
@@ -933,7 +936,7 @@ final class NinebotTftOtaClient {
         let window = beginAck.tAck
         let otaVer = beginAck.otaVersion
         var packetIndex = beginAck.recvedIndex >= 0 ? Int(beginAck.recvedIndex) + 1 : 0
-        guard packetIndex >= 0, packetIndex <= packetCount else {
+        guard beginAck.recvedIndex >= -1, packetIndex <= packetCount else {
             throw NinebotTftOtaError.protocolError("仪表返回的断点位置非法：\(beginAck.recvedIndex)/\(packetCount)")
         }
         let resumeNote = beginAck.recvedIndex >= 0 ? "（检测到断点，从第 \(packetIndex + 1) 包续传）" : ""
@@ -946,7 +949,6 @@ final class NinebotTftOtaClient {
         var lastLoggedPercentBucket = -1
         let transferStart = ProcessInfo.processInfo.systemUptime
         let startPacket = packetIndex
-        var loggedAlternateIndex = false
 
         while packetIndex < packetCount {
             try Task.checkCancellation()
@@ -998,10 +1000,9 @@ final class NinebotTftOtaClient {
                 switch response.status {
                 case 0:
                     guard resendFrom == nil else { continue }
-                    if let ackedIndex, ackedIndex != windowEnd, !loggedAlternateIndex {
-                        loggedAlternateIndex = true
-                        events.onLog("WRITE", "ACK alternateIndex=\(ackedIndex) expectedWindowEnd=\(windowEnd)")
-                        events.onStage("仪表确认本批写入（返回序号 \(ackedIndex)，批末 \(windowEnd)），继续下一窗口")
+                    if otaVer == 3 && (response.payload.count != 4 || ackedIndex != windowEnd) {
+                        events.onLog("WRITE", "Ignored unmatched v3 ACK, expected=\(windowEnd) received=\(ackedIndex ?? -1)")
+                        continue
                     }
                     confirmed = true
                 case 5:
@@ -1083,7 +1084,7 @@ final class NinebotTftOtaClient {
         events.onLog("CRC", "RX status=\(verifyReply.status) payloadLen=\(verifyReply.payload.count) verify_ms=\(crcMs)")
         guard verifyReply.status == 0 else {
             throw NinebotTftOtaError.protocolError(
-                "仪表固件校验未通过：\(NinebotTftOtaProtocol.statusDescription(verifyReply.status))（未发送重启指令，原系统完好）"
+                "仪表固件校验未通过：\(NinebotTftOtaProtocol.statusDescription(verifyReply.status))（未发送重启指令，请保留日志）"
             )
         }
 
@@ -1100,7 +1101,7 @@ final class NinebotTftOtaClient {
         try? await Task.sleep(nanoseconds: 600_000_000)
 
         let totalSec = ProcessInfo.processInfo.systemUptime - sessionStart
-        events.onLog("DONE", String(format: "flash_complete total_s=%.1f packets=%d totalResends=%d", totalSec, packetCount, totalResendRounds))
+        events.onLog("DONE", String(format: "reset_sent_boot_unverified total_s=%.1f packets=%d totalResends=%d", totalSec, packetCount, totalResendRounds))
         events.onProgress(ProgressSnapshot(
             percent: 100,
             ackedPackets: packetCount,
@@ -1108,7 +1109,7 @@ final class NinebotTftOtaClient {
             bytesPerSecond: 0,
             etaSeconds: 0
         ))
-        events.onStage("✅ 刷写与全包校验完成（总耗时 \(String(format: "%.1f", totalSec))s）！仪表正在重启切槽，请保持通电 30 秒。")
+        events.onStage("校验通过，已发送重启指令。请保持通电至少 30 秒，等待确认仪表启动。")
     }
 
     // MARK: - Connection & Framing Helpers

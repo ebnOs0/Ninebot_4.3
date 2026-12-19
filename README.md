@@ -28,7 +28,7 @@ open Ninebot_4.3.xcodeproj
 
 - **MuoM1ng**：Ninebot_4.3 定制与维护（九号 N3 4.3 寸专属适配、动态壁纸、雷达与 HMI 重构）
 - **CBX** ：感谢作为安卓版和Mz130的测试人员
-- **xmz28**：上游项目 [CarWithin](https://github.com/xmz28/CarWithin) 原作者（TDSCarKit 原生 iOS CarPlay 无线接收框架与底层协议栈）
+- **xmz28**：上游项目 [CarWithin](https://github.com/xmz28/CarWithin) 原作者（TDSCarKit 原生 iOS CarPlay 无线接收框架与底层协议栈）。完分感谢，本项目复用了作者的代码。：）
 - **ChaoFro** 感谢M95C固件贡献
 - 上游社区贡献者：**Margele**、**ZaNgVVB**、**chang797**
 

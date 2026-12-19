@@ -59,13 +59,17 @@ internal class TftTransfer(
 
     private data class Ack(val status: Int, val body: ByteArray)
     private var pending = byteArrayOf()
-    private fun next(deadline: Long, maxWait: Int = 60000): Ack? {
+    private fun next(deadline: Long, maxWait: Int = 60000, strict: Boolean = false): Ack? {
         while(now() < deadline) {
             checkActive()
             var i = 0
             while(i+2 < pending.size) {
                 val n = pending[i+2].u()
-                if(pending[i].u()!=90 || pending[i+1].u()!=165 || n>128) { i++; continue }
+                if(pending[i].u()!=90 || pending[i+1].u()!=165 || n>128) {
+                    check(!strict) { "校验尾部数据异常，未发送重启" }
+                    i++
+                    continue
+                }
                 if(i+n+9 > pending.size) break
                 val frame = pending.copyOfRange(i,i+n+9)
                 i += n+9
@@ -74,6 +78,7 @@ internal class TftTransfer(
                     pending = pending.copyOfRange(i,pending.size)
                     return Ack(frame[6].u(),frame.copyOfRange(7,7+n))
                 }
+                check(!strict) { "校验尾部来源或指令不符，未发送重启" }
             }
             if(i>0) pending = pending.copyOfRange(i,pending.size)
             val left = deadline-now()
@@ -122,6 +127,9 @@ internal class TftTransfer(
         resume(pos)
         stage("开始传输 · 版本 $version · 窗口 $window · 断点 $pos/$count")
         var retries = 0
+        // Four frames per write. Space batches apart, without adding a second
+        // delay if the socket itself already blocked for the interval.
+        var batchGapMs = 2L
         while(pos<count) {
             val end = minOf(count-1,pos+window-1-pos%window)
             val batch = ByteArrayOutputStream()
@@ -130,8 +138,13 @@ internal class TftTransfer(
                 batch.write(encode(8,if(version==3) i%window else i and 255,
                     data.copyOfRange(i*128,minOf(data.size,(i+1)*128))))
                 if((i-pos+1)%4==0 || i==end) {
+                    val sentAt=now()
                     link.send(batch.toByteArray())
                     batch.reset()
+                    if(i<end) {
+                        val rest=batchGapMs-(now()-sentAt)
+                        if(rest>0) sleep(rest)
+                    }
                 }
             }
             val deadline = now()+25000
@@ -153,6 +166,9 @@ internal class TftTransfer(
                 }
                 when(response.status) {
                     0 -> if(resend==null) {
+                        // A past index is not a confirmation of the current window.
+                        // Do not extend either deadline or advance progress.
+                        if(version==3 && checkNotNull(index) in 0 until pos) continue
                         check(index==null || index==(if(version==3) end else end and 255)) {
                             "写入序号不匹配，未确认本窗口，停止传输"
                         }
@@ -160,6 +176,7 @@ internal class TftTransfer(
                     }
                     5 -> {
                         val previous = if(version==3) checkNotNull(index) else pos-1
+                        if(version==3 && previous>=-1 && previous<pos-1) continue
                         check(previous in (pos-1) until end) { "重传断点越界" }
                         val from = previous+1
                         resend = maxOf(resend ?: pos,from)
@@ -170,16 +187,24 @@ internal class TftTransfer(
             }
             if(resend!=null) {
                 check(++retries<=5) { "连续 5 次重传仍未成功" }
+                batchGapMs=minOf(10L,batchGapMs*2)
                 pos = resend
                 stage("第 $retries 次重传 · 从第 ${pos+1} 包继续")
             } else {
                 retries = 0
+                batchGapMs=maxOf(2L,batchGapMs-1)
                 pos = end+1
                 progress(pos,count)
             }
         }
+        val finalWindowStart=((count-1)/window)*window
         val drain = now()+50
-        while(true) (next(drain) ?: break).accept("WRITE 尾部")
+        while(true) {
+            val tail=next(drain) ?: break
+            if(version==3 && tail.status==5 && tail.body.size==4 &&
+                tail.body.le().int in -1 until (finalWindowStart-1)) continue
+            tail.accept("WRITE 尾部")
+        }
         check(pending.isEmpty()) { "存在不完整的尾部应答" }
         checkActive()
         stage("仪表回读校验 MD5 / CRC · 最长 60 秒，请勿断电")
@@ -192,7 +217,18 @@ internal class TftTransfer(
             val result = checkNotNull(next(verifyDeadline)) { "回读校验超时，未发送重启" }
             if(result.body.size>=4 && (result.status==0 || result.status==5)) continue
             result.accept("CRC")
-            check(pending.isEmpty()) { "校验回执后仍有未处理数据，未发送重启" }
+            // A TCP read can contain VERIFY plus the start of an old WRITE.
+            // Only accept a fully parsed, checksummed duplicate for a completed
+            // window. A negative, unknown or incomplete tail never permits RESET.
+            val tailDeadline=minOf(verifyDeadline,now()+100)
+            while(pending.isNotEmpty()) {
+                val tail=checkNotNull(next(tailDeadline,strict=true)) { "校验尾部不完整，未发送重启" }
+                check(version==3 && tail.status==0 && tail.body.size==4) { "校验尾部应答冲突，未发送重启" }
+                val old=tail.body.le().int
+                check(old in 0 until count && (old==count-1 || (old+1)%window==0)) {
+                    "校验尾部序号异常，未发送重启"
+                }
+            }
             break
         }
         checkActive()

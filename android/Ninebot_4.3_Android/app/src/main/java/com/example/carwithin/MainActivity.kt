@@ -164,9 +164,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val hostPreferences by lazy { getPreferences(MODE_PRIVATE) }
+    private var preferredHost by mutableStateOf<LocalCarLifeHost?>(null)
+    private var installedHosts by mutableStateOf(emptyList<LocalCarLifeHost>())
+    private val selectedHost: LocalCarLifeHost?
+        get() = LocalCarLifeHost.resolve(preferredHost, installedHosts)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val savedHost = hostPreferences.getString("carlife_host", null)
+        preferredHost = LocalCarLifeHost.entries.firstOrNull { it.name == savedHost }
         bound = bindService(Intent(this, ProjectionService::class.java), connection, Context.BIND_AUTO_CREATE)
         setContent { CarWithinTheme { Interface() } }
     }
@@ -174,6 +182,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        installedHosts = LocalCarLifeHost.installed(this)
     }
 
     override fun onPause() {
@@ -193,6 +202,7 @@ class MainActivity : ComponentActivity() {
         val active=state.carLifeRunning || state.outputRunning
         var dialog by remember { mutableStateOf("") }
         var target by remember { mutableStateOf(0) }
+        var choosingHost by remember { mutableStateOf(false) }
         var tick by remember { mutableStateOf(0) }
         LaunchedEffect(Unit) { while(true) { delay(500);tick++ } }
         LaunchedEffect(ota.flashing) {
@@ -230,7 +240,7 @@ class MainActivity : ComponentActivity() {
                             Group("本次会话") {
                                 Text(listOf(state.source,state.connection,state.output,ble.status,"车速 ${vehicle.speed ?: "—"} km/h · 电量 ${vehicle.battery ?: "—"}%").joinToString("\n"),Modifier.padding(16.dp))
                             }
-                            TextButton({service.startCarLife(false);openCarPlus(this@MainActivity,service)},enabled=!active) { Text("仅预览本机 CarLife") }
+                            TextButton({startLocalCarLife(service,false)},enabled=!active) { Text("仅预览本机 CarLife") }
                             Group("运行日志") { Text(state.logs.joinToString("\n").ifEmpty{"暂无日志"},Modifier.padding(16.dp)) }
                         }
                         else -> {
@@ -253,7 +263,7 @@ class MainActivity : ComponentActivity() {
                                     Button({
                                         if(active) { service.stopCarLife();service.pauseOutput() } else if(ota.busy) dialog="请等待固件检查结束"
                                         else if(ble.saved==null) page="车辆配对与认证"
-                                        else { service.startCarLife(true,hasWifiPermission());openCarPlus(this@MainActivity,service) }
+                                        else startLocalCarLife(service,true)
                                     },modifier=Modifier.padding(14.dp).fillMaxWidth().height(48.dp),
                                         colors=androidx.compose.material3.ButtonDefaults.buttonColors(containerColor=if(active) Red else UiColor(0xff0a84ff),contentColor=UiColor.White)) {
                                         Text(if(active)"停止投屏" else if(ble.saved==null)"首次连接与认证" else "启动九号 N3 投屏",fontWeight=FontWeight.Bold)
@@ -283,6 +293,15 @@ class MainActivity : ComponentActivity() {
                                 Setting(Icons.Outlined.CheckCircle,Green,"车辆配对与认证",if(ble.saved==null)"未配对" else "已保存") { page="车辆配对与认证" }
                                 Rule()
                                 Setting(Icons.Outlined.Share,Blue,"CarLife Wi-Fi",if(state.connected)"已连接" else "未连接") { page="CarLife Wi-Fi" }
+                                Rule()
+                                val hostSummary = when {
+                                    preferredHost != null && preferredHost in installedHosts -> preferredHost!!.title
+                                    selectedHost != null -> "自动（${selectedHost!!.title}）"
+                                    else -> "未检测到组件"
+                                }
+                                Setting(Icons.Outlined.Settings,Indigo,"本机车联组件",hostSummary) {
+                                    if(active) dialog="请停止投屏后切换车联组件" else choosingHost=true
+                                }
                             }
                             Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
                                 TextButton({open("https://www.douyin.com/user/MS4wLjABAAAA6FPt66V9QtKKYDpyu9GQuFowq9ngsZvLzkcKiFVJwFHjlJFLAc7USgD0J9qf-D7Y")}) { Text("MuoM1ng · 抖音主页 ↗") }
@@ -309,6 +328,26 @@ class MainActivity : ComponentActivity() {
                     },Modifier.fillMaxWidth()) { Text("$fps FPS") }
                 }
             }},confirmButton={TextButton({target=0}) { Text("取消") }})
+        if(choosingHost) AlertDialog(onDismissRequest={choosingHost=false},title={Text("本机车联组件")},
+            text={Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(if(installedHosts.isEmpty()) "未检测到 OPPO Car+、小米 CarWith、vivo Jovi InCar、三星车联或百度 CarLife+。请确认系统车联及对应 CarLife 组件已安装，或安装独立百度 CarLife+。"
+                else "支持自动识别或手动指定本机 CarLife 车联组件。")
+                if(installedHosts.isNotEmpty()) {
+                    val autoLabel = selectedHost?.let { "自动识别（当前：${it.title}）" } ?: "自动识别"
+                    TextButton({
+                        preferredHost = null
+                        hostPreferences.edit().remove("carlife_host").apply()
+                        choosingHost = false
+                    },Modifier.fillMaxWidth()) { Text(if(preferredHost==null) "✓ $autoLabel" else autoLabel) }
+                    installedHosts.forEach { host ->
+                        TextButton({
+                            preferredHost = host
+                            hostPreferences.edit().putString("carlife_host", host.name).apply()
+                            choosingHost = false
+                        },Modifier.fillMaxWidth()) { Text(if(preferredHost==host) "✓ ${host.title}" else host.title) }
+                    }
+                }
+            }},confirmButton={TextButton({choosingHost=false}) { Text("关闭") }})
         if(dialog.isNotEmpty()) AlertDialog(onDismissRequest={dialog=""},text={Text(dialog,Modifier.verticalScroll(rememberScrollState()))},
             confirmButton={TextButton({dialog=""}) { Text("关闭") }})
     }
@@ -439,15 +478,14 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun openCarPlus(activity: Activity, service: ProjectionService) {
-        val carPlus = "com.oplus.ocar"
-        val direct = Intent().setComponent(ComponentName(carPlus, "$carPlus.CarlifeActivity"))
-        if (runCatching { activity.startActivity(direct) }.isSuccess) return
-        val menu = packageManager.getLaunchIntentForPackage(carPlus)
-        if (menu != null && runCatching { activity.startActivity(menu) }.isSuccess) {
-            service.record("已打开 Car+，请进入 CarLife 连接界面")
+    private fun startLocalCarLife(service: ProjectionService, withInstrument: Boolean) {
+        installedHosts = LocalCarLifeHost.installed(this)
+        val host = selectedHost
+        if (!service.startCarLife(withInstrument = withInstrument, canReconnect = hasWifiPermission(), host = host)) return
+        if (host == null) {
+            service.record("未检测到已适配的车联组件，请手动打开系统车联（三星/小米/vivo/OPPO）或百度 CarLife+")
         } else {
-            service.record("无法直接打开 Car+，请从系统车联界面手动进入 CarLife")
+            host.launch(this, service::record)
         }
     }
 }

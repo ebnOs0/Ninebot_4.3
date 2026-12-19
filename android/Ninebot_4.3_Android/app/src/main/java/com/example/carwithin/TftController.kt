@@ -121,10 +121,11 @@ internal class TftController(private val service:ProjectionService) {
     @Volatile private var cancelled=false
     @Volatile private var active:Socket?=null
     var committing by mutableStateOf(false)
-    @Synchronized private fun commit() { ensureRunning(); committing=true }
+    @Volatile private var committingFlag=false
+    @Synchronized private fun commit() { ensureRunning(); committingFlag=true; main.post { committing=true } }
     private val main=Handler(Looper.getMainLooper())
     fun shutdown() { cancel();scope.cancel() }
-    @Synchronized fun cancel() { if(!committing) { cancelled=true;runCatching { active?.close() } } }
+    @Synchronized fun cancel() { if(!committingFlag) { cancelled=true;runCatching { active?.close() } } }
     private fun ensureRunning() { check(!cancelled) { "已取消" } }
     fun gate():Gate {
         val p=service.getSystemService(android.os.BatteryManager::class.java)
@@ -138,7 +139,7 @@ internal class TftController(private val service:ProjectionService) {
     }
     private fun task(write:Boolean=false,block:suspend (report:(String)->Unit)->Unit) {
         if(busy) return
-        cancelled=false; committing=false; busy=true; flashing=write; progress=""
+        cancelled=false; committingFlag=false; committing=false; busy=true; flashing=write; progress=""
         status=if(write) "准备刷写，请保持供电" else "正在检查…"
         val file=File(folder,"TFT-${System.currentTimeMillis()}.log")
         lastLog=file
@@ -151,18 +152,18 @@ internal class TftController(private val service:ProjectionService) {
                     }
                     try { block(::report) } catch(e:Exception) {
                         report(when {
-                            committing -> "已进入重启阶段，结果未知，请保持供电并核实仪表状态"
+                            committingFlag -> "已进入重启阶段，结果未知，请保持供电并核实仪表状态"
                             cancelled -> "已取消，未确认安装"
                             else -> "中止 · ${e.message ?: e.javaClass.simpleName}"
                         })
                     }
                 }
             } catch(e:Exception) {
-                status=if(committing) "重启结果未知，请保持供电并核实仪表状态" else "操作异常 · ${e.javaClass.simpleName}"
+                status=if(committingFlag) "重启结果未知，请保持供电并核实仪表状态" else "操作异常 · ${e.javaClass.simpleName}"
             }
             finally {
                 service.vehicleBle.endRead()
-                active=null;flashing=false;busy=false;committing=false
+                active=null;flashing=false;busy=false;committingFlag=false;committing=false
                 service.releaseForegroundIfIdle()
             }
         }
@@ -235,31 +236,28 @@ internal class TftController(private val service:ProjectionService) {
             report("已导入 · ${info.label}")
         } finally { temp.delete() }
     }
-    private fun connect(retries:Int):TcpLink {
-        val h=host
-        val p=port.toIntOrNull() ?: 0
-        Gate.endpoint(h,p)
-        val remote=InetAddress.getByName(h)
-        val route=service.instrumentRoute
-        val cm=service.getSystemService(ConnectivityManager::class.java)
-        val network=cm.allNetworks.firstOrNull { n ->
-            cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)==true &&
-                cm.getLinkProperties(n)?.routes?.any { !it.isDefaultRoute && it.matches(remote) }==true
-        }
-        require(route?.remote()==remote || network!=null) { "请连接仪表 Wi-Fi 或 Wi-Fi Direct，核实地址" }
+    private fun openRoute():OtaWifi {
+        Gate.endpoint(host,port.toIntOrNull() ?: 0)
+        return OtaWifi(service,InetAddress.getByName(host))
+    }
+
+    private fun connect(retries:Int,wifi:OtaWifi):TcpLink {
+        val p=port.toInt()
         for(i in 1..retries) {
             ensureRunning()
             val s=Socket()
             active=s
             try {
-                if(route!=null && route.remote()==remote) s.bind(InetSocketAddress(route.local(),0))
-                else network!!.bindSocket(s)
+                wifi.bind(s)
                 s.tcpNoDelay=true
-                s.connect(InetSocketAddress(remote,p),8000)
+                s.connect(InetSocketAddress(wifi.remote,p),8000)
+                wifi.checkRoute()
                 return TcpLink(s)
-            } catch(e:IOException) {
-                s.close()
-                if(i==retries) throw e
+            } catch(e:Exception) {
+                runCatching { s.close() }
+                ensureRunning()
+                wifi.checkRoute()
+                if(e !is IOException || i==retries) throw e
                 Thread.sleep(400)
             }
         }
@@ -267,7 +265,7 @@ internal class TftController(private val service:ProjectionService) {
     }
     private fun probeConnection(report:(String)->Unit) {
         val start=SystemClock.elapsedRealtime()
-        connect(1).use { report("TCP 已连通 · ${SystemClock.elapsedRealtime()-start} ms · 未发送数据，请核对车辆及版本") }
+        openRoute().use { wifi -> connect(1,wifi).use { report("TCP 已连通 · ${SystemClock.elapsedRealtime()-start} ms · 未发送数据，请核对车辆及版本") } }
     }
     fun probe()=task { probeConnection(it) }
     fun flash(expected:PackageInfo, confirmedHost:String, confirmedPort:String) {
@@ -308,28 +306,31 @@ internal class TftController(private val service:ProjectionService) {
         gate().validate(host,port.toIntOrNull() ?: 0)
         report(info.label+" · SHA256 "+info.sha)
         power.checkpoint()
-        connect(3).use { link ->
-            var start=SystemClock.elapsedRealtime()
-            var offset=0
-            var last=-1
-            TftTransfer(link,{ s ->
-                report(s)
-            },{ done,total ->
-                val pct=minOf(99,done*100/total)
-                val secs=(SystemClock.elapsedRealtime()-start).coerceAtLeast(1)/1000.0
-                val msg="$pct% · $done/$total 包 · ${((done-offset)*0.125/secs).toInt()} KiB/s · 约 ${((total-done)*secs/(done-offset).coerceAtLeast(1)).toInt()} 秒"
-                if(pct/5!=last) { report(msg);last=pct/5 }
-                main.post { progress=msg }
-            },{ ensureRunning(); power.checkpoint() },
-                validateBeforeBegin={
-                    check(host==confirmedHost && port==confirmedPort) { "仪表地址已变化" }
-                    gate().validate(confirmedHost,confirmedPort.toIntOrNull() ?: 0)
-                    report("连接后安全复检通过")
-                },
-                beforeReset=::commit,
-                resume={ offset=it;start=SystemClock.elapsedRealtime() }
-            ).run(data)
-            main.post { progress="100% · 重启指令已发送" }
+        openRoute().use { wifi ->
+            wifi.watch()
+            connect(3,wifi).use { link ->
+                var start=SystemClock.elapsedRealtime()
+                var offset=0
+                var last=-1
+                TftTransfer(link,{ s ->
+                    report(s)
+                },{ done,total ->
+                    val pct=minOf(99,done*100/total)
+                    val secs=(SystemClock.elapsedRealtime()-start).coerceAtLeast(1)/1000.0
+                    val msg="$pct% · $done/$total 包 · ${((done-offset)*0.125/secs).toInt()} KiB/s · 约 ${((total-done)*secs/(done-offset).coerceAtLeast(1)).toInt()} 秒"
+                    if(pct/5!=last) { report(msg);last=pct/5 }
+                    main.post { progress=msg }
+                },{ ensureRunning(); wifi.checkRoute(); power.checkpoint() },
+                    validateBeforeBegin={
+                        check(host==confirmedHost && port==confirmedPort) { "仪表地址已变化" }
+                        gate().validate(confirmedHost,confirmedPort.toIntOrNull() ?: 0)
+                        report("连接后安全复检通过")
+                    },
+                    beforeReset={ wifi.checkRoute(); commit() },
+                    resume={ offset=it;start=SystemClock.elapsedRealtime() }
+                ).run(data)
+                main.post { progress="100% · 重启指令已发送" }
+            }
         }
     }
 }

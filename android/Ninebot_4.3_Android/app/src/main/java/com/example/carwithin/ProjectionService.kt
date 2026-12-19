@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.wifi.p2p.WifiP2pDevice
 import android.os.Binder
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -175,35 +176,51 @@ class ProjectionService : Service() {
         settings.edit().putString("output_area_${model.name}", bounded.encode()).apply()
     }
 
-    internal fun startCarLife(withInstrument: Boolean = false, canReconnect: Boolean = false) {
-        if(ota.flashing) return
-        if (source != null) return
+    internal fun startCarLife(
+        withInstrument: Boolean = false,
+        canReconnect: Boolean = false,
+        host: LocalCarLifeHost? = null,
+    ): Boolean {
+        if (ota.flashing) return false
+        if (source != null) return false
         if (state.value.testPattern) stopOutput()
         keepRunning()
-        val session = CarLifeSession(state.value.fps)
-        source = session
         autoOutput = withInstrument
         needsVehicleNavigation = withInstrument && state.value.model.supportsVehicleBle && vehicleBle.state.value.saved != null
         vehicleNavigationReady = false
         canReconnectVehicleWifi = canReconnect
         pendingVehicleTarget = null
-        session.attach(previewSurface)
-        mutableState.update { it.copy(carLifeRunning = true, source = "等待 Car+ 的本机 CarLife 连接") }
-        receiver.execute { session.link.connect(45_000) }
+        val retryStarterRestart = host?.shouldRetryStarterRestart(Build.MANUFACTURER) == true
+        connectCarLifeSource(host, retryStarterRestart)
         if (needsVehicleNavigation) {
             if (vehicleBle.startNavigation()) mutableState.update { it.copy(output = "正在通过蓝牙唤醒九号仪表…") }
             else mutableState.update { it.copy(output = vehicleBle.state.value.status) }
         } else if (autoOutput) prepareInstrument(canReconnect)
+        return true
+    }
+
+    private fun connectCarLifeSource(host: LocalCarLifeHost?, retryStarterRestart: Boolean, delayMs: Long = 0L) {
+        val session = CarLifeSession(state.value.fps, host, retryStarterRestart)
+        source = session
+        session.attach(previewSurface)
+        if (output != null && !state.value.testPattern) session.enableInstrument(true)
+        val hostLabel = host?.title ?: "车联组件"
+        val connectTimeout = host?.connectTimeoutMs ?: 45_000L
+        mutableState.update { it.copy(carLifeRunning = true, source = "等待 ${hostLabel} 的本机 CarLife 连接") }
+        val connect = Runnable {
+            if (source === session) receiver.execute { if (!session.link.isClosed) session.link.connect(connectTimeout) }
+        }
+        if (delayMs > 0L) main.postDelayed(connect, delayMs) else connect.run()
         main.postDelayed({
             if (source === session && !session.hasPicture) {
                 receiver.execute { session.link.requestKeyframe() }
             }
-        }, 50_000)
+        }, connectTimeout + 5_000L)
         main.postDelayed({
             if (source === session && !session.hasPicture) {
-                finishSource(session, "等待 CarLife 首帧超时，请检查 Car+ 版本和车联界面")
+                finishSource(session, "等待 CarLife 首帧超时，请检查 ${hostLabel} 版本和车联界面")
             }
-        }, 75_000)
+        }, connectTimeout + 30_000L)
     }
 
     private fun vehicleNavigationChanged(ready: Boolean, message: String) {
@@ -410,8 +427,15 @@ class ProjectionService : Service() {
         super.onDestroy()
     }
 
-    private inner class CarLifeSession(fps: Int) : CarLifeLink.Callback, H264Decoder.Listener {
-        val link = CarLifeLink(this, InstrumentOutput.WIDTH, InstrumentOutput.HEIGHT, fps)
+    private inner class CarLifeSession(
+        fps: Int,
+        private val host: LocalCarLifeHost?,
+        private val retryStarterRestart: Boolean,
+    ) : CarLifeLink.Callback, H264Decoder.Listener {
+        val link = CarLifeLink(this, InstrumentOutput.WIDTH, InstrumentOutput.HEIGHT, fps).apply {
+            host?.let { configureHost(it.protocolMinor, it.defersChannels, it.officialDeviceInfo) }
+        }
+        private val startedAt = SystemClock.elapsedRealtime()
         private val surfaceDecoder = SurfaceAvcDecoder(main)
         private var instrumentDecoder: H264Decoder? = null
         private var instrumentWaitingForKey = false
@@ -468,7 +492,15 @@ class ProjectionService : Service() {
             }
         }
 
-        override fun onClosed(reason: String) = dispatch { finishSource(this, reason) }
+        override fun onClosed(reason: String) = dispatch {
+            val starterRestarted = retryStarterRestart && SystemClock.elapsedRealtime() - startedAt < 15_000L &&
+                reason.startsWith("视频通道断开")
+            if (starterRestarted) {
+                record("三星 CarLife 启动后重置连接，正在重连一次")
+                close()
+                connectCarLifeSource(host, retryStarterRestart = false, delayMs = 850L)
+            } else finishSource(this, reason)
+        }
         override fun onDecoderReady(width: Int, height: Int) = Unit
         override fun onDecoderError(message: String) = dispatch {
             stopOutput("仪表转码失败 · " + message)

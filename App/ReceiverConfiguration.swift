@@ -41,7 +41,13 @@ struct ReceiverConfiguration {
         localIPv4Addresses(interface: "en0").first
     }
 
-    static func localIPv4Addresses(interface: String? = nil) -> [String] {
+    static func wifiIPv4Address(onSameNetworkAs peer: String) -> String? {
+        var address = in_addr()
+        guard inet_pton(AF_INET, peer, &address) == 1 else { return nil }
+        return localIPv4Addresses(interface: "en0", onSameNetworkAs: address).first
+    }
+
+    static func localIPv4Addresses(interface: String? = nil, onSameNetworkAs peer: in_addr? = nil) -> [String] {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first) == 0 else { return [] }
         defer { freeifaddrs(first) }
@@ -54,6 +60,12 @@ struct ReceiverConfiguration {
                   let address = entry.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
                   entry.pointee.ifa_flags & UInt32(IFF_UP) != 0,
                   entry.pointee.ifa_flags & UInt32(IFF_LOOPBACK) == 0 else { continue }
+            if let peer {
+                guard let mask = entry.pointee.ifa_netmask, mask.pointee.sa_family == UInt8(AF_INET) else { continue }
+                let bits = UnsafeRawPointer(mask).assumingMemoryBound(to: sockaddr_in.self).pointee.sin_addr.s_addr
+                let local = UnsafeRawPointer(address).assumingMemoryBound(to: sockaddr_in.self).pointee.sin_addr.s_addr
+                guard bits != 0, local != peer.s_addr, (local & bits) == (peer.s_addr & bits) else { continue }
+            }
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             if getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
                 let value = String(cString: host)

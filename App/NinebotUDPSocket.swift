@@ -20,8 +20,16 @@ final class NinebotUDPSocket: @unchecked Sendable {
         }
 
         do {
+            // Keep local-only instrument traffic on Wi-Fi even when cellular is the default route.
+            var wifi = if_nametoindex("en0")
+            guard wifi != 0 else { throw NinebotSocketError.operation("Wi-Fi 接口不可用", ENETDOWN) }
+            guard setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &wifi, socklen_t(MemoryLayout<UInt32>.size)) == 0 else {
+                throw NinebotSocketError.operation("绑定仪表 Wi-Fi 接口", errno)
+            }
             var sendBuffer: Int32 = 256 * 1_024
             _ = setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sendBuffer, socklen_t(MemoryLayout.size(ofValue: sendBuffer)))
+            var reuseAddr: Int32 = 1
+            _ = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuseAddr, socklen_t(MemoryLayout.size(ofValue: reuseAddr)))
             var noSigPipe: Int32 = 1
             _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout.size(ofValue: noSigPipe)))
 
@@ -136,6 +144,16 @@ enum NinebotSocketError: LocalizedError {
         default:
             return false
         }
+    }
+
+    var isPermissionDenied: Bool {
+        guard case .operation(_, let code) = self else { return false }
+        return code == EACCES || code == EPERM
+    }
+
+    var isPortBusy: Bool {
+        guard case .operation(_, let code) = self else { return false }
+        return code == EADDRINUSE
     }
 
     var isRoutingError: Bool {

@@ -224,6 +224,7 @@ final class ReceiverViewController: UIViewController {
             makeGroupRow(icon:"circle.dashed",iconBg:.systemRed,title:"星环刷新率",customDetail:ringRateLabel,action:#selector(chooseRingRate)),
             makeGroupRow(icon:"photo",iconBg:.systemTeal,title:"动态壁纸帧率",customDetail:homeRateLabel,action:#selector(chooseHomeRate)),
             makeGroupRow(icon:"speedometer",iconBg:.systemIndigo,title:"CarPlay 帧率",customDetail:projectionRateLabel,action:#selector(chooseProjectionRate)),
+            makeGroupRow(icon:"waveform.path.ecg",iconBg:.systemGreen,title:"仪表投屏诊断",action:#selector(showProjectionReport)),
             makeGroupRow(icon:"chart.bar",iconBg:.systemBlue,title:"仪表性能日志",action:#selector(showAsukaPerformance)),
             makeGroupRow(icon:"arrow.down.circle.fill",iconBg:.systemOrange,title:"仪表固件刷写",action:#selector(openTftOta))
         ]))
@@ -499,6 +500,24 @@ final class ReceiverViewController: UIViewController {
 
     @objc private func openContributors() {
         navigationController?.pushViewController(ContributorsViewController(), animated: true)
+    }
+
+    @objc private func showProjectionReport() {
+        let message = NinebotOutput.lastProjectionReport ?? "尚无仪表输出记录，请先启动九号 N3 投屏。"
+        let vehicle = coordinator.ninebotVehicle
+        let ble: String
+        if vehicle.garage.selected == nil {
+            ble = "未选择车辆，仅 Wi-Fi 投屏"
+        } else if vehicle.isAuthenticated && vehicle.phase == .active {
+            ble = "已认证，仪表已确认导航开启"
+        } else if vehicle.isAuthenticated {
+            ble = "已认证，未确认导航开启"
+        } else {
+            ble = "未认证（\(vehicle.phase.rawValue)）"
+        }
+        let alert = UIAlertController(title: "仪表投屏诊断", message: "当前蓝牙 " + ble + "\n\n最近输出\n" + message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
+        present(alert, animated: true)
     }
 
     @objc private func openRuntimeLogs() {

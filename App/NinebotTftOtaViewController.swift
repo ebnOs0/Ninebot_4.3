@@ -30,7 +30,11 @@ final class NinebotTftOtaViewController: UITableViewController, UIDocumentPicker
 
     init() {
         let coord = ProjectionSessionCoordinator.shared
-        self.targetHost = coord.savedNinebotAddress
+        if let local = ReceiverConfiguration.wifiIPv4Address() {
+            self.targetHost = InstrumentRoute.target(configured: coord.savedNinebotAddress, local: local)
+        } else {
+            self.targetHost = coord.savedNinebotAddress
+        }
         self.targetPort = coord.ninebotVehicle.tftWifiOtaPort ?? NinebotTftOtaProtocol.defaultPort
         super.init(style: .insetGrouped)
         self.title = "4.3寸 TFT 刷写与还原"
@@ -395,7 +399,15 @@ final class NinebotTftOtaViewController: UITableViewController, UIDocumentPicker
 
         let phone = phonePowerStatus()
         var warnings: [String] = []
-        if !bleWifiTriggered || !bleIdTriggered { warnings.append("车辆蓝牙读取未启动") }
+        if !bleWifiTriggered || !bleIdTriggered {
+            if vehicle.garage.selected == nil {
+                warnings.append("未选择已配对车辆")
+            } else if vehicle.staleKeyVehicleID != nil {
+                warnings.append("车辆蓝牙密钥失效（请重新配对；与其他投屏 App 共用同一台车会互相覆盖密钥）")
+            } else {
+                warnings.append("车辆蓝牙未连接/未认证（当前：\(vehicle.phase.rawValue)，刷写本身仅需 Wi-Fi TCP 连通）")
+            }
+        }
         if phone.lowPower { warnings.append("请关闭 iPhone 低电量模式") }
         if let p = phone.percent, !phone.charging, p < 25 { warnings.append("iPhone 电量偏低(\(p)%)") }
         if stockInfo == nil { warnings.append("尚未导入原厂 1945 极速还原包") }

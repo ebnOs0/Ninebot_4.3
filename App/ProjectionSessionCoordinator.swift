@@ -111,7 +111,11 @@ final class ProjectionSessionCoordinator {
         }
         receiver.onNinebotState = { [weak self] msg in
             guard let self else { return }
-            self.statusSubtitle = msg
+            if self.ninebotVehicle.staleKeyVehicleID != nil || self.ninebotVehicle.phase == .failed {
+                self.statusSubtitle = "蓝牙异常：\(self.ninebotVehicle.status)｜\(msg)"
+            } else {
+                self.statusSubtitle = msg
+            }
             self.onStateChanged?()
         }
         receiver.onFailure = { [weak self] in
@@ -423,7 +427,8 @@ final class ProjectionSessionCoordinator {
         }
         // If already running on a non-Ninebot Wi-Fi (e.g. home Wi-Fi 192.168.1.x) and the iPhone just
         // auto-joined the Ninebot hotspot (192.168.100.x matching targetIP subnet), seamlessly re-bind!
-        if running, let targetIP = activeNinebotTarget, let currentIP = activeLocalIP, currentIP != newIP,
+        if running, let previousTarget = activeNinebotTarget, let currentIP = activeLocalIP, currentIP != newIP,
+           case let targetIP = InstrumentRoute.target(configured: previousTarget, local: newIP),
            Self.sameSlash24(newIP, targetIP), !Self.sameSlash24(currentIP, targetIP),
            let identity, let wifi = loadActiveWiFiCredentials(allowUIAlert: false) {
             log("检测到 Wi-Fi 已切换到九号仪表网段（\(currentIP) → \(newIP)），自动重绑投屏会话")
@@ -450,9 +455,10 @@ final class ProjectionSessionCoordinator {
     }
 
     private func launchSession(localIP: String,
-                               targetIP: String?,
+                               targetIP configuredTarget: String?,
                                wifi: (ssid: String, password: String, channel: UInt8),
                                identity: AccessoryIdentity) {
+        let targetIP = configuredTarget.map { InstrumentRoute.target(configured: $0, local: localIP) }
         let dim = ProjectionDisplayConfigStore.shared.current.carPlayDisplaySize(
             outputWidth: NinebotOutput.fourThreeFormat.width,
             outputHeight: NinebotOutput.fourThreeFormat.height

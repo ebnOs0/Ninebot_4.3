@@ -74,14 +74,25 @@ final class NinebotOutput {
         private var lastJPEGReport = 0.0
         private static let jpegReplyTimeout: TimeInterval = 4
         private var pendingJPEGHeartbeats: [UInt32: TimeInterval] = [:]
-        private var startupRetries = 0
+        private var boundIP = ""
+        private var targetIP = ""
+        private var nextNetworkCheck = 0.0
+        private var heartbeatAttempts = 0
+        private var lastNetworkError: String?
+        private var heartbeatCount = 0
+        private var controlCount = 0
+        private var validReplies = 0
+        private var decodedFrames = 0
+        private var rebinds = 0
+        private var nextKeyframeRequest = 0.0
+        private var lastDiagnostic = 0.0
         private var decoder: TailingH264Decoder?
         private var parameters = VideoParameterSets(codec: .h264)
         private var waitingForIDR = true
         private var latest: CVPixelBuffer?
         private let canvas = InstrumentVideoCanvas()
         private var fresh = false
-        private let origin = ProcessInfo.processInfo.systemUptime
+        private var socketOpenedAt = 0.0
         private var lastFrame = -Double.infinity
         private var lastCodecFailure = -Double.infinity
         private var nextHeartbeat = 0.0
@@ -104,29 +115,65 @@ final class NinebotOutput {
 
         func start(_ local: String, _ target: String) {
             guard lock.withLock({ !cancelled && acceptingFrames }) else { return }
-            do {
-                let videoPort = NinebotH264Packetizer.videoPort
-                let controlPort = NinebotH264Packetizer.controlPort
-                video = try NinebotUDPSocket(localIP: local, localPort: videoPort, remoteIP: target, remotePort: videoPort)
-                control = try NinebotUDPSocket(localIP: local, localPort: controlPort, remoteIP: target, remotePort: controlPort)
-                report(CWL("等待九号 4.3 寸仪表回应…"))
-                ProjectionControlBus.shared.resetForNewProjection()
-                let cfg = ProjectionDisplayConfigStore.shared.current
-                let qText = cfg.clampedJPEGQuality >= 0.995 ? "不压缩(100%)" : "\(Int(cfg.clampedJPEGQuality * 100))%"
-                onLog("九号 4.3 寸全屏 CarPlay：JPEG/RTP UDP 5012 · RTCP UDP 5013（含车机按键反控） · 480×272 @ \(cfg.carPlayFPS) FPS · 画质 \(qText)")
-                let t = DispatchSource.makeTimerSource(queue: queue)
-                t.schedule(deadline: .now(), repeating: .milliseconds(8), leeway: .milliseconds(2))
-                t.setEventHandler { [weak self] in self?.tick() }
-                timer = t
-                t.resume()
-            } catch let error as NinebotSocketError where (error.isTransient || error.isRoutingError) && startupRetries < 8 {
-                startupRetries += 1
-                if startupRetries == 1 { onLog(error.localizedDescription) }
-                report(CWL("未收到仪表回应，请检查 Wi-Fi 和仪表 IP。"))
-                queue.asyncAfter(deadline: .now() + 1) { [weak self] in self?.start(local, target) }
-            } catch {
-                fail(error)
+            targetIP = target
+            boundIP = local
+            ProjectionControlBus.shared.resetForNewProjection()
+            let t = DispatchSource.makeTimerSource(queue: queue)
+            t.schedule(deadline: .now(), repeating: .milliseconds(8), leeway: .milliseconds(2))
+            t.setEventHandler { [weak self] in self?.tick() }
+            timer = t
+            t.resume()
+        }
+
+        // Only rebuild the instrument UDP pair. Keep the local CarPlay decoder alive.
+        private func disconnectUDP(_ message: String, now: Double) {
+            video?.close()
+            control?.close()
+            video = nil
+            control = nil
+            pendingJPEGHeartbeats.removeAll()
+            lastReply = nil
+            nextHeartbeat = 0
+            nextNetworkCheck = now + 1
+            sentPicture = false
+            lastRemoteKeySeq = nil
+            if let r = rateRequest { HomeRateSync.shared.fail(r); rateRequest = nil }
+            report(message)
+        }
+
+        private func checkNetwork(_ now: Double) {
+            guard now >= nextNetworkCheck else { return }
+            nextNetworkCheck = now + 1
+            guard let primary = ReceiverConfiguration.wifiIPv4Address() else {
+                disconnectUDP("等待仪表 Wi-Fi 恢复…", now: now)
+                return
             }
+            let destination = InstrumentRoute.target(configured: targetIP, local: primary)
+            let peerIP = ReceiverConfiguration.wifiIPv4Address(onSameNetworkAs: destination)
+            let ip = peerIP ?? primary
+            if video != nil && boundIP == ip && targetIP == destination { return }
+            targetIP = destination
+            if video != nil { disconnectUDP("Wi-Fi 地址变化，重新连接仪表…", now: now) }
+            do {
+                let vp = NinebotH264Packetizer.videoPort
+                let cp = NinebotH264Packetizer.controlPort
+                let v = try NinebotUDPSocket(localIP: ip, localPort: vp, remoteIP: targetIP, remotePort: vp)
+                let c = try NinebotUDPSocket(localIP: ip, localPort: cp, remoteIP: targetIP, remotePort: cp)
+                video = v
+                control = c
+                socketOpenedAt = now
+                boundIP = ip
+                rebinds += 1
+                report("等待九号仪表心跳…")
+            } catch let e as NinebotSocketError where e.isPermissionDenied {
+                disconnectUDP("请在 iPhone 设置中允许本地网络访问，正在重试…", now: now)
+            } catch let e as NinebotSocketError where e.isPortBusy {
+                lastNetworkError = e.localizedDescription
+                disconnectUDP("投屏端口占用，请停止其他投屏应用，正在重试…", now: now)
+            } catch let e as NinebotSocketError where e.isTransient || e.isRoutingError {
+                lastNetworkError = e.localizedDescription
+                disconnectUDP("等待仪表 Wi-Fi 恢复…", now: now)
+            } catch { fail(error) }
         }
 
         private var active: Bool { lock.withLock { !cancelled } }
@@ -190,6 +237,7 @@ final class NinebotOutput {
                 }
                 if let error { throw error }
                 if let image {
+                    decodedFrames += 1
                     latest = image
                     fresh = true
                     pendingJPEGInputTime = lastReply == nil ? nil : inputTime
@@ -206,20 +254,35 @@ final class NinebotOutput {
         }
 
         private func tick() {
-            guard active, let video, let control else { return }
+            guard active else { return }
             let now = ProcessInfo.processInfo.systemUptime
+            checkNetwork(now)
+            guard let video, let control else { return }
+            if now - lastDiagnostic >= 2 {
+                lastDiagnostic = now
+                saveJPEGReport(status)
+            }
             do {
                 if now >= nextHeartbeat {
                     nextHeartbeat = now + 1
                     counter &+= 1
+                    heartbeatAttempts += 1
                     do {
                         try control.send(NinebotJPEGPacketizer.heartbeat(counter: counter))
+                        heartbeatCount += 1
                         pendingJPEGHeartbeats = pendingJPEGHeartbeats.filter { now - $0.value < Self.jpegReplyTimeout }
                         pendingJPEGHeartbeats[counter] = now
-                    } catch let error as NinebotSocketError where error.isTransient || error.isRoutingError {}
+                    } catch let error as NinebotSocketError where error.isTransient || error.isRoutingError {
+                        lastNetworkError = error.localizedDescription
+                        if error.isRoutingError {
+                            disconnectUDP("无法通过 Wi-Fi 到达仪表，正在重试…", now: now)
+                            return
+                        }
+                    }
                 }
                 for _ in 0..<8 {
                     guard let response = try control.receive(toleratingRoutingErrors: true) else { break }
+                    controlCount += 1
                     if response.count >= 12, response[1] == 204 {
                         let subtype = response[0] & 31
                         if subtype == 9 && response[0] == 0x89 &&
@@ -264,22 +327,33 @@ final class NinebotOutput {
                         if lastReply == nil {
                             onLog(CWL("九号 4.3 寸收到 RTCP 回应 #{1}", [String(describing: reply)]))
                         }
+                        lastNetworkError = nil
+                        validReplies += 1
                         lastReply = sentAt
                     }
                 }
                 guard let lastReply else {
-                    if now - origin >= Self.jpegReplyTimeout { report(CWL("未收到仪表回应，请检查 Wi-Fi 和仪表 IP。")) }
+                    if now - socketOpenedAt >= 8 {
+                        disconnectUDP("仪表尚未回应，正在重新绑定投屏端口…", now: now)
+                    } else if now - socketOpenedAt >= Self.jpegReplyTimeout {
+                        report("未收到仪表回应，请检查本地网络权限、仪表 Wi-Fi 和投屏页面。")
+                    }
                     return
                 }
                 guard now - lastReply < Self.jpegReplyTimeout else {
-                    let message = CWL("仪表已停止回应，4.3 寸投屏已结束。")
-                    onLog(message)
-                    report(message)
-                    close()
+                    disconnectUDP("仪表心跳超时，正在重新连接…", now: now)
+                    return
+                }
+                guard latest != nil else {
+                    if now >= nextKeyframeRequest {
+                        nextKeyframeRequest = now + 2
+                        requestKeyframe()
+                    }
+                    report("仪表已回应，等待 CarPlay 视频解码…")
                     return
                 }
                 if !jpegSendScheduled { try sendJPEGFrame(to: video, at: now) }
-                report(sentPicture ? CWL("仪表已回应，正在实时推流 480×272。") : CWL("仪表已回应，等待发送画面…"))
+                report(sentPicture ? CWL("手机已发送画面，仪表显示待确认。") : CWL("仪表已回应，等待发送画面…"))
             } catch {
                 fail(error)
             }
@@ -317,7 +391,7 @@ final class NinebotOutput {
             guard let lastReply, now - lastReply < Self.jpegReplyTimeout else { return }
             let config = ProjectionDisplayConfigStore.shared.current
             let fps = config.targetFPS(for: .carPlay)
-            let isDynamic = (latest == nil)
+            guard let latest else { return }
 
             guard now >= nextVideoFrame else { return }
             if let r = rateRequest, !HomeRateSync.shared.current(r) || now - rateStart > 2 {
@@ -325,7 +399,7 @@ final class NinebotOutput {
                 rateRequest = nil
                 fresh = true
             }
-            if rateRequest == nil, latest != nil, let r = HomeRateSync.shared.take(at:now) {
+            if rateRequest == nil, let r = HomeRateSync.shared.take(at:now) {
                 rateRequest = r
                 rateStart = now
                 rateCount = 0
@@ -343,7 +417,7 @@ final class NinebotOutput {
                 fresh = true
                 return
             }
-            if !isDynamic, !fresh, now - lastFrame < 0.25 { return }
+            if !fresh, now - lastFrame < 0.25 { return }
 
             nextVideoFrame = now + (1.0 / Double(fps))
             lastFrame = now
@@ -396,7 +470,10 @@ final class NinebotOutput {
         private func saveJPEGReport(_ state: String) {
             let time = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .medium)
             let counts = CWL("手机已发送 {1} 帧，丢弃 {2} 帧。", [String(jpegFramesSent), String(jpegFramesDropped)])
-            var lines = [time, state, counts]
+            var lines = [time, state, "Wi-Fi \(boundIP) → \(targetIP)", counts,
+                "解码 \(decodedFrames) 帧 · UDP 绑定 \(rebinds) 次",
+                "心跳成功/尝试 \(heartbeatCount)/\(heartbeatAttempts) · 控制包收到 \(controlCount) · 有效回应 \(validReplies)"]
+            if let lastNetworkError { lines.append("最近网络错误 " + lastNetworkError) }
             if let lastJPEGDeliveryMS { lines.append("最近新画面：手机收到至发出 \(lastJPEGDeliveryMS) ms") }
             UserDefaults.standard.set(lines.joined(separator: "\n"), forKey: NinebotOutput.reportKey)
         }
@@ -420,6 +497,15 @@ final class NinebotOutput {
         }
 
         private func fail(_ error: Error) {
+            if let e = error as? NinebotSocketError { lastNetworkError = e.localizedDescription }
+            if let e = error as? NinebotSocketError, e.isPermissionDenied {
+                disconnectUDP("请在 iPhone 设置中允许本地网络访问，正在重试…", now: ProcessInfo.processInfo.systemUptime)
+                return
+            }
+            if let e = error as? NinebotSocketError, e.isRoutingError || e.isPortBusy {
+                disconnectUDP("投屏网络暂时不可用，正在重试…", now: ProcessInfo.processInfo.systemUptime)
+                return
+            }
             let message = CWL("九号输出失败：{1}", [error.localizedDescription])
             onLog(message)
             report(message)

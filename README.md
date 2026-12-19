@@ -1,6 +1,6 @@
 # Ninebot_4.3
 
-面向九号 N3 4.3 英寸仪表的手机配套应用完整源码，包含 **iOS（iPhone）版** 与 **Android（安卓）版**，提供 CarPlay / CarLife 投屏、车辆蓝牙配对以及 **TFT 固件刷写（OTA）工具模块**。
+面向九号 N3 4.3 英寸仪表的手机配套应用完整源码，包含 **iOS（iPhone）版** 与 **Android（安卓）版**，提供 CarPlay / CarLife 投屏（正在适配）、车辆蓝牙配对以及 **TFT 固件刷写（OTA）工具模块**。
 
 - **iOS / iPhone 版**：位于仓库根目录，Release 标签为 `1.0.x`（`.ipa`）
 - **Android / 安卓版**：位于 [`android/`](android/) 目录，Release 标签为 `android-v0.1.x`（`.apk`）

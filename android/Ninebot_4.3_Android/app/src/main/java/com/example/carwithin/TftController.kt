@@ -1,0 +1,335 @@
+package com.example.carwithin
+
+import android.content.Context
+import android.net.*
+import android.os.*
+import androidx.compose.runtime.*
+import java.io.*
+import java.net.*
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
+
+internal data class VehicleReadings(val speed:Double?=null,val battery:Int?=null,val version:Int?=null,val port:Int?=null,val ssid:String?=null) {
+    fun receive(f:NinebotBleProtocol.Frame):VehicleReadings {
+        val b = f.payload
+        if(b.size<2) return this
+        val raw = b.le().short.toInt() and 65535
+        if(f.src==35 && f.command==4) return when(f.index) {
+            1 -> copy(version=raw)
+            243 -> copy(port=(if(b.size>=4) b.le().int else raw).takeIf { it in 1024..65535 })
+            227 -> copy(ssid=b.decodeToString().substringBefore('\u0000'))
+            else -> this
+        }
+        if(f.src!=1) return this
+        fun reg(index:Int, value:Int) = when(index) {
+            38 -> copy(speed=kotlin.math.abs(value)/10.0)
+            181 -> copy(battery=value.coerceIn(0,100))
+            else -> this
+        }
+        if(f.command==4) return reg(f.index,raw.toShort().toInt())
+        if(f.command!=33) return this
+        var result=this
+        var i=0
+        while(i+2<=b.size) {
+            val n=b[i].u()
+            if(i+2+n>b.size) break
+            if(n>=2) result=result.receive(f.copy(command=4,index=b[i+1].u(),payload=b.copyOfRange(i+2,i+2+n)))
+            i+=2+n
+        }
+        return result
+    }
+}
+
+internal data class PackageInfo(val stock:Boolean,val size:Int,val count:Int,val sha:String) {
+    val label get() = "${if(stock) "原厂 1945 OS" else "定制固件"} · $count 分区 · ${size} B · ${(size+127)/128} 包"
+    companion object {
+        private val simulatorHashes=setOf(
+            "0940a1be8731ddbeecb0cd53b742b5569aa9ee74213c3c5781cf3171cc8f6a04",
+            "1231f5686eb4c48e981ed144a7e5714960f2e6e3ce4d7c3f64fb830cb791cd06",
+            "250f9c700be9ad0ce1a5c5cb519d43cd84d55f8490d6802e69f47a62279c2026",
+            "2770d5ce4467290579a64b65c6e84c3bfdc832b419ef403cf103adc9441ca34f",
+            "2d18708797d2420610e9813a758f5385b740ac1623921568ef90758b2f98e15c",
+            "2d705f18a8b9b83edcc04a454b8cab08bd7307d17f9e24676f02fd0bbf31033f",
+            "35ea82c57b2a34a3d0ac1a2392be6411ed0aeb8827ce6d6fd40be3aea5df2fc1",
+            "3f9b7fe181400db04b5aeee25d9c3ccf75985d9643f959122b21782ea66dc850",
+            "444d006e4b2600fbb6859bc7fe9d31ff6e23a0cc1684776b8630cb94620863f0",
+            "454aef63240a04d60f12e60b0e92c857e7ff53cf0afca5481925a2c0d2097749",
+            "4913aaaa4eb341c44c73de63486aed5d94a3cb00a7af8545e2d5bdd434f7df55",
+            "4ea34ae24282ce2ca246920bbf52e553dbdcc8199dd687bed44df64a64334efd",
+            "56d743e0a1072e4e3761958256da0eb668aa0290cb4445f66c090c86ab34a883",
+            "6174406746b9d974e0edd774ae16dd12911de32c1e0eadbdef44934020730a3e",
+            "625d0901eff4524a4cc1d664f1eb8f2ca0aa2e3e35dc1ba27c64bc25fa9e24ff",
+            "7cd2ed526aeda89ee67fd82127301f393a9734906d62bfd44c81137800dd303d",
+            "7f07794a459fc927f5561fa0563263d17cb346392eb4416fa57eaddb7727eb3b",
+            "936303766bc43dcb15d7c3dc087b3cfb335194906db3bf678ae8e0d25b81ead1",
+            "a10f7faea12db73fe9bb57848f69ee725b7887406d871021cde343df1215e881",
+            "af6659ee8caa644b56dfdf6eda53a112030fe09a00bee69a185beab2c264a48c",
+            "b3242b8c605751fd1b31c326008f62d3d39ee1b5d61f99aa7d24aab114fac4cf",
+            "bff7cd54a24c43f2318945aa7e282de787ca7ce057b99784a4d595aa45be431e",
+            "cb4f7ecc1a3e4878d6f13a5f491964c336963894fda23ccf56d4e8bf5bdc3d25",
+            "d86e8d79ecfb902b2bf996bfbf3318778251e5df6911033b4b29902a3093d1ac",
+            "dbef928b5b08a371bd8e7ba53a4e4413b894980009ddd4e3866359166b7d7d3f",
+            "ddeb5455e4111b7e1e4342735c11847e084bf9a693b63c07c901cbcdcdfcef3d",
+            "deeb64813a0825b4dca36a5466a9817a34cd9c40c4ade426bf0e8589da501694",
+            "f8240b5a445b5f927a6f408a9e66040f7d3c8646773a5b853c6636d0b6b06caa"
+        )
+        fun inspect(bytes:ByteArray,stock:Boolean):PackageInfo {
+            require(bytes.size in 1..28*1024*1024) { "包大小超出范围" }
+            val sha=digest(bytes,"SHA-256").hex()
+            require(sha !in simulatorHashes) { "拒绝模拟器固件" }
+            val count=N3Native.inspect(bytes)
+            require(count>0) { if(count == -4) "含 BL、BLE、未知分区或不支持的资源路径，整包已拒绝" else "固件结构损坏或无法识别" }
+            val original=count==1 && digest(bytes,"MD5").hex()=="161b9a3b4b9735a620b7535acee1da3b"
+            require(stock==original) { "类型与所选固件槽不符，原厂槽仅支持 1945 OS 单分区还原包" }
+            return PackageInfo(stock,bytes.size,count,sha)
+        }
+    }
+}
+
+internal class TcpLink(val socket:Socket): TftLink {
+    private val timer=java.util.concurrent.ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy=true }
+    override fun send(bytes:ByteArray) {
+        val timeout=timer.schedule({ socket.close() },20,TimeUnit.SECONDS)
+        try { socket.getOutputStream().write(bytes) } finally { timeout.cancel(false) }
+    }
+    private val buffer=ByteArray(8192)
+    override fun read(timeoutMs:Int):ByteArray? {
+        socket.soTimeout=timeoutMs
+        return try {
+            val n=socket.getInputStream().read(buffer)
+            check(n>0) { "仪表已断开，未确认完成" }
+            buffer.copyOf(n)
+        } catch(_:SocketTimeoutException) { null }
+    }
+    override fun close() { timer.shutdownNow(); socket.close() }
+}
+
+internal class TftController(private val service:ProjectionService) {
+    val folder=File(service.noBackupFilesDir,"TFTFirmware").apply { mkdirs() }
+    private fun slot(stock:Boolean)=File(folder,if(stock)"stock.bin" else "custom.bin")
+    val packages=mutableStateMapOf<Boolean,PackageInfo>()
+    var busy by mutableStateOf(false)
+    var flashing by mutableStateOf(false)
+    var status by mutableStateOf("尚未检查")
+    var inspection by mutableStateOf("")
+    var progress by mutableStateOf("")
+    var host by mutableStateOf(service.instrumentRoute?.remote()?.hostAddress ?: "192.168.100.1")
+    var port by mutableStateOf("16868")
+    var lastLog by mutableStateOf<File?>(null)
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    @Volatile private var cancelled=false
+    @Volatile private var active:Socket?=null
+    var committing by mutableStateOf(false)
+    @Synchronized private fun commit() { ensureRunning(); committing=true }
+    private val main=Handler(Looper.getMainLooper())
+    fun shutdown() { cancel();scope.cancel() }
+    @Synchronized fun cancel() { if(!committing) { cancelled=true;runCatching { active?.close() } } }
+    private fun ensureRunning() { check(!cancelled) { "已取消" } }
+    fun gate():Gate {
+        val p=service.getSystemService(android.os.BatteryManager::class.java)
+        val r=service.vehicleBle.readings.value
+        return Gate(r.speed,r.battery,r.version,p.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 },p.isCharging)
+    }
+    private fun load(stock:Boolean):Pair<PackageInfo,ByteArray> {
+        require(slot(stock).length() in 1L..28L*1024*1024) { "固件缺失或大小异常" }
+        val bytes=slot(stock).readBytes()
+        return PackageInfo.inspect(bytes,stock) to bytes
+    }
+    private fun task(write:Boolean=false,block:suspend (report:(String)->Unit)->Unit) {
+        if(busy) return
+        cancelled=false; committing=false; busy=true; flashing=write; progress=""
+        status=if(write) "准备刷写，请保持供电" else "正在检查…"
+        val file=File(folder,"TFT-${System.currentTimeMillis()}.log")
+        lastLog=file
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    fun report(s:String) {
+                        file.appendText("${System.currentTimeMillis()} $s\n")
+                        main.post { status=s }
+                    }
+                    try { block(::report) } catch(e:Exception) {
+                        report(when {
+                            committing -> "已进入重启阶段，结果未知，请保持供电并核实仪表状态"
+                            cancelled -> "已取消，未确认安装"
+                            else -> "中止 · ${e.message ?: e.javaClass.simpleName}"
+                        })
+                    }
+                }
+            } catch(e:Exception) {
+                status=if(committing) "重启结果未知，请保持供电并核实仪表状态" else "操作异常 · ${e.javaClass.simpleName}"
+            }
+            finally {
+                service.vehicleBle.endRead()
+                active=null;flashing=false;busy=false;committing=false
+                service.releaseForegroundIfIdle()
+            }
+        }
+    }
+    fun refresh(probe:Boolean=false) {
+        if(busy) return
+        if(!probe && (progress.isNotEmpty() || inspection.isNotEmpty() || packages.isNotEmpty())) return
+        inspection=""
+        val queried=probe && service.vehicleBle.preflightRead()
+        task { report ->
+            val result=mutableMapOf<Boolean,PackageInfo>()
+            for(stock in listOf(false,true)) if(slot(stock).exists()) {
+                runCatching { load(stock).first }.onSuccess { result[stock]=it }.onFailure { report("固件库检查失败 · ${it.message}") }
+            }
+            withContext(Dispatchers.Main) { packages.clear();packages.putAll(result) }
+            report("已核验 ${result.size} 个固件槽")
+            if(probe) {
+                if(queried) {
+                    report("等待蓝牙认证和只读回执…")
+                    withTimeoutOrNull(15000) {
+                        while(service.vehicleBle.preflightSamples.value.let { it.version==null || it.battery==null || it.speed==null || it.port==null }) delay(100)
+                    }
+                    withContext(Dispatchers.Main) { service.vehicleBle.endRead() }
+                }
+                val r=service.vehicleBle.preflightSamples.value
+                if(queried && r.port!=null) withContext(Dispatchers.Main) { port=r.port.toString() }
+                val power=gate()
+                val warnings=buildList {
+                    runCatching { power.validate(host,port.toIntOrNull() ?: 0) }.onFailure { add(it.message ?: "安全检查失败") }
+                    if(!queried) add("蓝牙未认证")
+                    if(!queried || r.speed==null || r.battery==null || r.version==null) add("本次车辆数据不全，历史值不能确认当前状态")
+                    if(result[true]==null) add("未备原厂还原包")
+                    if(result[false]==null) add("无定制固件")
+                    if(!power.charging && (power.phone ?: 100)<25) add("手机电量偏低")
+                    if(service.getSystemService(PowerManager::class.java).isPowerSaveMode) add("请关闭省电模式")
+                }
+                withContext(Dispatchers.Main) { inspection=warnings.joinToString(" · ").ifEmpty { "请核对车辆与版本" } }
+                report("蓝牙查询${if(queried)"已请求" else "不可用"} · 车速 ${r.speed ?: "未知"} · 电量 ${r.battery ?: "未知"} · TFT ${r.version ?: "未知"}")
+                report("手机电量 ${power.phone}% · 充电 ${power.charging} · 省电模式 ${service.getSystemService(PowerManager::class.java).isPowerSaveMode}")
+                probeConnection(report)
+            }
+        }
+    }
+    fun import(uri:Uri,stock:Boolean)=task { report ->
+        withContext(Dispatchers.Main) { inspection="" }
+        val temp=File(folder,"incoming.tmp")
+        try {
+            val column=android.provider.OpenableColumns.DISPLAY_NAME
+            val name=service.contentResolver.query(uri,arrayOf(column),null,null,null)?.use {
+                if(it.moveToFirst()) it.getString(0) else null
+            }.orEmpty()
+            require(!name.contains("QEMU",true) && !name.contains("模拟器")) { "拒绝模拟器固件" }
+            service.contentResolver.openInputStream(uri)!!.use { input ->
+                temp.outputStream().use { out ->
+                    val buf=ByteArray(65536)
+                    var total=0
+                    while(true) {
+                        val n=input.read(buf)
+                        if(n<0) break
+                        total+=n
+                        require(total<=28*1024*1024) { "文件超过 28 MiB" }
+                        out.write(buf,0,n)
+                    }
+                    out.fd.sync()
+                }
+            }
+            val info=PackageInfo.inspect(temp.readBytes(),stock)
+            check(temp.renameTo(slot(stock))) { "固件保存失败" }
+            withContext(Dispatchers.Main) { packages[stock]=info }
+            report("已导入 · ${info.label}")
+        } finally { temp.delete() }
+    }
+    private fun connect(retries:Int):TcpLink {
+        val h=host
+        val p=port.toIntOrNull() ?: 0
+        Gate.endpoint(h,p)
+        val remote=InetAddress.getByName(h)
+        val route=service.instrumentRoute
+        val cm=service.getSystemService(ConnectivityManager::class.java)
+        val network=cm.allNetworks.firstOrNull { n ->
+            cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)==true &&
+                cm.getLinkProperties(n)?.routes?.any { !it.isDefaultRoute && it.matches(remote) }==true
+        }
+        require(route?.remote()==remote || network!=null) { "请连接仪表 Wi-Fi 或 Wi-Fi Direct，核实地址" }
+        for(i in 1..retries) {
+            ensureRunning()
+            val s=Socket()
+            active=s
+            try {
+                if(route!=null && route.remote()==remote) s.bind(InetSocketAddress(route.local(),0))
+                else network!!.bindSocket(s)
+                s.tcpNoDelay=true
+                s.connect(InetSocketAddress(remote,p),8000)
+                return TcpLink(s)
+            } catch(e:IOException) {
+                s.close()
+                if(i==retries) throw e
+                Thread.sleep(400)
+            }
+        }
+        error("无法连接仪表")
+    }
+    private fun probeConnection(report:(String)->Unit) {
+        val start=SystemClock.elapsedRealtime()
+        connect(1).use { report("TCP 已连通 · ${SystemClock.elapsedRealtime()-start} ms · 未发送数据，请核对车辆及版本") }
+    }
+    fun probe()=task { probeConnection(it) }
+    fun flash(expected:PackageInfo, confirmedHost:String, confirmedPort:String) {
+        if(host!=confirmedHost || port!=confirmedPort || packages[expected.stock]!=expected) {
+            status="地址或固件已变化，请重新确认"
+            return
+        }
+        if(busy) return
+        service.vehicleBle.endRead()
+        service.vehicleBle.cancelPairing()
+        service.stopCarLife()
+        service.pauseOutput()
+        try { service.keepRunning(installing=true) } catch(e:RuntimeException) {
+            status="无法启动前台服务，本次未开始刷写"
+            return
+        }
+        task(true) { report ->
+            OtaPower.android(service).use { power ->
+                ensureRunning()
+                power.acquire()
+                report("已申请 CPU 和 Wi-Fi 锁，请保持前台亮屏并持续供电")
+                transfer(expected,confirmedHost,confirmedPort,power,report)
+            }
+        }
+    }
+
+    private suspend fun transfer(expected:PackageInfo, confirmedHost:String, confirmedPort:String,
+                         power:OtaPower, report:(String)->Unit) {
+        ensureRunning()
+        report("暂停投屏 · 二次核验固件")
+        report("目标 $host:$port · 安全状态 ${gate()}")
+        val (info,data)=try {
+            load(expected.stock).also { check(it.first==expected) { "固件与确认时不一致" } }
+        } catch(e:Exception) {
+            withContext(Dispatchers.Main) { packages.remove(expected.stock) }
+            throw e
+        }
+        gate().validate(host,port.toIntOrNull() ?: 0)
+        report(info.label+" · SHA256 "+info.sha)
+        power.checkpoint()
+        connect(3).use { link ->
+            var start=SystemClock.elapsedRealtime()
+            var offset=0
+            var last=-1
+            TftTransfer(link,{ s ->
+                report(s)
+            },{ done,total ->
+                val pct=minOf(99,done*100/total)
+                val secs=(SystemClock.elapsedRealtime()-start).coerceAtLeast(1)/1000.0
+                val msg="$pct% · $done/$total 包 · ${((done-offset)*0.125/secs).toInt()} KiB/s · 约 ${((total-done)*secs/(done-offset).coerceAtLeast(1)).toInt()} 秒"
+                if(pct/5!=last) { report(msg);last=pct/5 }
+                main.post { progress=msg }
+            },{ ensureRunning(); power.checkpoint() },
+                validateBeforeBegin={
+                    check(host==confirmedHost && port==confirmedPort) { "仪表地址已变化" }
+                    gate().validate(confirmedHost,confirmedPort.toIntOrNull() ?: 0)
+                    report("连接后安全复检通过")
+                },
+                beforeReset=::commit,
+                resume={ offset=it;start=SystemClock.elapsedRealtime() }
+            ).run(data)
+            main.post { progress="100% · 重启指令已发送" }
+        }
+    }
+}

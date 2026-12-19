@@ -1,10 +1,13 @@
 # Ninebot_4.3
 
-面向九号 N3 4.3 英寸仪表的 iPhone 配套应用完整源码，包含 CarPlay 投屏、车辆蓝牙配对、车把按键控制、雷达提示、仪表模拟器以及 **TFT 固件刷写（OTA）工具模块**。
+面向九号 N3 4.3 英寸仪表的手机配套应用完整源码，包含 **iOS（iPhone）版** 与 **Android（安卓）版**，提供 CarPlay / CarLife 投屏、车辆蓝牙配对以及 **TFT 固件刷写（OTA）工具模块**。
+
+- **iOS / iPhone 版**：位于仓库根目录，Release 标签为 `1.0.x`（`.ipa`）
+- **Android / 安卓版**：位于 [`android/`](android/) 目录，Release 标签为 `android-v0.1.x`（`.apk`）
 
 **MuoM1ng** · [抖音主页](https://www.douyin.com/user/MS4wLjABAAAA6FPt66V9QtKKYDpyu9GQuFowq9ngsZvLzkcKiFVJwFHjlJFLAc7USgD0J9qf-D7Y?from_tab_name=main)
 
-> **说明**：本仓库包含完整的刷固件功能源码（`NinebotTftOtaClient`、`NinebotTftOtaViewController`、`NinebotTftOtaSessionLogger`、`N3Container.c`、`ikcp.c`/`ikcp.h`）
+> **说明**：本仓库包含完整的刷固件功能源码（iOS：`NinebotTftOtaClient`、`NinebotTftOtaViewController`、`NinebotTftOtaSessionLogger`、`N3Container.c`、`ikcp.c`/`ikcp.h`；Android：`android/Ninebot_4.3_Android`）
 
 ## 在 iPhone 上构建
 

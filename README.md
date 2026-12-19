@@ -1,8 +1,8 @@
 # Ninebot_4.3
 
-> **[iOS 1.0.14 Build 54 与 Asuka V38 预发布版](https://github.com/topangag/Ninebot_4.3/releases/tag/1.0.14)** 适用于 N3 4.3 英寸 1945 基线。仅通过电脑测试，尚未完成实车升级、回滚及官方 App 兼容性验证。下文历史车型测试结果不涵盖 V38。
+> **[iOS 1.0.14 与 Asuka V38](https://github.com/topangag/Ninebot_4.3/releases/tag/1.0.14)** 适用于 4.3 英寸 1945 基线。
 >
-> [Android 0.1.4 预发布版](https://github.com/topangag/Ninebot_4.3/releases/tag/android-v0.1.4) 支持 V38 自定义主题导入、预览、导出及无线推送，尚未通过真机和实车验收。
+> [Android 0.1.4](https://github.com/topangag/Ninebot_4.3/releases/tag/android-v0.1.4) 支持 V38 自定义主题导入、预览、导出及无线推送。
 >
 > [固件源码和验证说明](firmware/V38/) · [自定义主题设计 Skill](skills/nbtheme-creator-pack/SKILL.md) · [下载 Skill ZIP](https://github.com/topangag/Ninebot_4.3/releases/download/1.0.14/nbtheme-creator-pack.zip)
 

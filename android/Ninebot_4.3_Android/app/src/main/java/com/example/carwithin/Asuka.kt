@@ -12,6 +12,8 @@ internal object Asuka {
     private val labels=arrayOf("","默认 16 FPS","默认 30 FPS")
     private var sample:ByteArray?=null
     private var received=0L
+    private var projection:ByteArray?=null
+    private var projectionReceived=0L
     private var session:Any?=null
     @Synchronized fun choose(target:Int,fps:Int) {
         require(target in 1..2 && fps in if(target==1) listOf(12,16,20,24) else listOf(16,20,24,30))
@@ -42,7 +44,7 @@ internal object Asuka {
         }
     }
     @Synchronized fun label(target:Int,now:Long=SystemClock.elapsedRealtime()):String { expire(now);return labels[target] }
-    @Synchronized fun open(owner:Any) { session=owner;sample=null }
+    @Synchronized fun open(owner:Any) { session=owner;sample=null;projection=null }
     @Synchronized fun close(owner:Any) {
         if(session===owner) session=null
         if(request?.owner===owner) expire(Long.MAX_VALUE)
@@ -62,13 +64,20 @@ internal object Asuka {
         for(i in 0 until b[14].u()) {
             val j=16+i*16
             if(b[j+4].u()*256+b[j+5].u()<1000 || b[j+12].u()>100 || b[j+13].u()>5 ||
-                b[j+14].u() !in listOf(12,16,20,24,30) || b[j+15].u()>(if(b[12].u()==2)101 else 0)) return false
+                b[j+14].u() !in listOf(12,16,20,24,30,60) || b[j+15].u()>(if(b[12].u()==2)101 else 0)) return false
         }
         return true
     }
     private fun stamp(b:ByteArray)=java.nio.ByteBuffer.wrap(b).getInt(16+((b[13].u()+15)%16)*16)
+    private fun littleWord(b:ByteArray,i:Int)=b[i].u() or (b[i+1].u() shl 8)
     @Synchronized fun receive(owner:Any,b:ByteArray,now:Long) {
         if(owner!==session) return
+        if(b.size==32 && b.copyOf(16).contentEquals(byteArrayOf(-119,-52,0,7,0,0,0,1,78,51,80,70,3,0,0,0)) &&
+            littleWord(b,30)>=1000 && b[21].u()<=b[20].u()) {
+            val st=java.nio.ByteBuffer.wrap(b).getInt(16)
+            if(projection!=null && now-projectionReceived<3000 && st-java.nio.ByteBuffer.wrap(projection!!).getInt(16)<=0) return
+            projection=b.copyOf();projectionReceived=now;return
+        }
         if(valid(b)) {
             if(sample!=null && now-received<3000 && stamp(b)-stamp(sample!!)<=0) return
             sample=b.copyOf();received=now;return
@@ -87,6 +96,13 @@ internal object Asuka {
         val pages=listOf("主页","投屏页","雷达","信息","设置","菜单")
         return buildString {
             appendLine("${(SystemClock.elapsedRealtime()-received)/1000} 秒前 · ${b[14]} 次采样")
+            val d=projection
+            if(d!=null && SystemClock.elapsedRealtime()-projectionReceived<3000) {
+                val sec=littleWord(d,30)/1000.0
+                appendLine("投屏取帧 %.1f · 提交 %.1f FPS".format(d[20].u()/sec,d[21].u()/sec))
+                appendLine("冲突 ${d[22].u()} · 黑带暂缓 ${d[23].u()} · 重复 ${d[24].u()} · 显存不足 ${d[25].u()}")
+                appendLine("峰值耗时 复制 ${littleWord(d,26)} ms · 界面 ${littleWord(d,28)} ms")
+            }
             appendLine("页面 · 主页/投屏 FPS · CPU · 界面 · 最大间隔")
             for(i in 0 until b[14].u()) {
                 val j=16+((b[13].u()+15-i)%16)*16

@@ -51,8 +51,8 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
         if(transport==Transport.TAILING_TCP && codec!=Codec.JPEG)throw new IllegalArgumentException("台铃TCP模式仅支持JPEG");
         if(width<64||height<64||width>1920||height>1920||(long)width*height>2073600||width%2!=0||height%2!=0)
             throw new IllegalArgumentException("宽高须为64–1920之间的偶数，总像素不超过1920×1080");
-        if(fps<5||fps>30||bitrate<250000||bitrate>8000000||rotation%90!=0||rotation<0||rotation>270||scale==null||codec==null||transport==null||jpegQuality<30||jpegQuality>95)
-            throw new IllegalArgumentException("帧率5–30，码率250–8000kbps，旋转0/90/180/270度");
+        if(fps<5||fps>60||bitrate<250000||bitrate>8000000||rotation%90!=0||rotation<0||rotation>270||scale==null||codec==null||transport==null||jpegQuality<30||jpegQuality>95)
+            throw new IllegalArgumentException("帧率5–60，码率250–8000kbps，旋转0/90/180/270度");
     }
     /** Output placement in display coordinates, independent of Android so scaling can be tested. */
     public float[] rect(int sourceWidth,int sourceHeight) {

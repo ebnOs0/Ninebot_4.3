@@ -401,14 +401,31 @@ public final class MirrorSession {
                     if(override!=null || source.draw(canvas,paint,frames)) {
                         encoded.reset();
                         if (override!=null) encoded.write(override);
-                        else if(!bitmap.compress(Bitmap.CompressFormat.JPEG,profile.jpegQuality(),encoded))throw new IOException("JPEG编码失败");
+                        else {
+                            int q = profile.jpegQuality();
+                            if(!bitmap.compress(Bitmap.CompressFormat.JPEG,q,encoded))throw new IOException("JPEG编码失败");
+                            int maxBytes = profile.fps()>=45 ? 16_000 : (profile.fps()>=30 ? 22_000 : 44_000);
+                            if (encoded.size() > maxBytes) {
+                                int q2 = Math.max(45, Math.min(q - 18, 62));
+                                encoded.reset();
+                                if(!bitmap.compress(Bitmap.CompressFormat.JPEG,q2,encoded))throw new IOException("JPEG编码失败");
+                                if (encoded.size() > 44_000) {
+                                    encoded.reset();
+                                    if(!bitmap.compress(Bitmap.CompressFormat.JPEG,48,encoded))throw new IOException("JPEG编码失败");
+                                }
+                            }
+                        }
                         if (!self && heartbeat.state(SystemClock.elapsedRealtime()) != NinebotJpegHeartbeat.State.READY) continue;
                         byte[] data=encoded.toByteArray();lastTimestamp=(timestampBase+now-began)&0xffffffffL;
                         if(saved!=null)saved.write(data);
                         try {
+                            int[] framePkts = {0};
+                            boolean pace = data.length > 8 * 1400;
                             protocol.sendFrame(data,lastTimestamp,p->{
                                 if(stopped)throw new InterruptedIOException("已停止");
                                 if(video!=null)video.send(new DatagramPacket(p,p.length));packetCount[0]++;byteCount[0]+=p.length;
+                                framePkts[0]++;
+                                if(pace && (framePkts[0] % 6 == 0)) LockSupport.parkNanos(80_000L);
                             });
                             frames++;
                         } catch (IOException error) {

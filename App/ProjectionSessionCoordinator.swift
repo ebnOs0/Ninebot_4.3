@@ -470,7 +470,7 @@ final class ProjectionSessionCoordinator {
             password: wifi.password,
             width: dim.0,
             height: dim.1,
-            maxFPS: 30,
+            maxFPS: 60,
             videoCodec: .h264,
             wifiChannel: wifi.channel,
             audioEnabled: false,

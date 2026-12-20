@@ -571,8 +571,12 @@ final class NinebotTftOtaViewController: UITableViewController, UIDocumentPicker
                 guard verifiedInfo.md5Bytes == expectedInspection.md5Bytes else {
                     throw NinebotTftOtaError.preflightFailed("磁盘固件指纹与界面不一致，已中止写入，请重新导入。")
                 }
-                try NinebotTftOtaClient.validatePreflight(self.currentPreflightInput(for: verifiedInfo))
-                self.logger.log("VERIFY", "Disk re-hash OK: \(verifiedInfo.kind.shortLabel) size=\(verifiedInfo.fileSize) crc=\(verifiedInfo.iapCRCHex)")
+                let preflight = await MainActor.run { self.currentPreflightInput(for: verifiedInfo) }
+                try NinebotTftOtaClient.validatePreflight(preflight)
+                self.logger.log("VERIFY", "Disk re-hash OK: \(verifiedInfo.kind.shortLabel) size=\(verifiedInfo.fileSize) crc=\(verifiedInfo.iapCRCHex) checkCode=\(verifiedInfo.appCheckCode)")
+
+                var lastProgressReloadTime: TimeInterval = 0
+                var lastProgressPercent = -1
 
                 var events = NinebotTftOtaClient.Events()
                 events.onLog = { [weak self] category, msg in
@@ -587,6 +591,11 @@ final class NinebotTftOtaViewController: UITableViewController, UIDocumentPicker
                     }
                 }
                 events.onProgress = { [weak self] snap in
+                    let now = ProcessInfo.processInfo.systemUptime
+                    let shouldReload = (snap.percent != lastProgressPercent) || (snap.percent >= 100) || (now - lastProgressReloadTime >= 0.2)
+                    guard shouldReload else { return }
+                    lastProgressReloadTime = now
+                    lastProgressPercent = snap.percent
                     Task { @MainActor [weak self] in
                         guard let self else { return }
                         self.progressSnapshot = snap
@@ -613,22 +622,44 @@ final class NinebotTftOtaViewController: UITableViewController, UIDocumentPicker
                 )
 
                 self.logger.endSession(outcome: "RESET_SENT_BOOT_UNVERIFIED (\(verifiedInfo.kind.shortLabel))")
-                self.showAlert(
-                    title: "校验通过，已发送重启指令",
-                    message: "尚未确认仪表已启动或提交新槽。请保持整车通电至少 30 秒，确认仪表正常启动并核对版本。\n\n日志：\(self.logger.activeLogURL?.lastPathComponent ?? "")"
-                )
+                let logName = self.logger.activeLogURL?.lastPathComponent ?? ""
+                await MainActor.run {
+                    self.showAlert(
+                        title: "校验通过，已发送重启指令",
+                        message: "尚未确认仪表已启动或提交新槽。请保持整车通电至少 30 秒，确认仪表正常启动并核对版本。\n\n日志：\(logName)"
+                    )
+                }
             } catch is CancellationError {
-                self.stageText = "已取消，仪表状态待确认"
-                self.logger.endSession(outcome: "CANCELLED_BY_USER (acked=\(self.progressSnapshot?.ackedPackets ?? 0))")
-                self.showAlert(title: "已取消刷写", message: "请保持供电并确认仪表状态，详细日志已保存。")
+                let acked = await MainActor.run { () -> Int in
+                    self.stageText = "已取消，仪表状态待确认"
+                    return self.progressSnapshot?.ackedPackets ?? 0
+                }
+                self.logger.endSession(outcome: "CANCELLED_BY_USER (acked=\(acked))")
+                await MainActor.run {
+                    self.showAlert(title: "已取消刷写", message: "请保持供电并确认仪表状态，详细日志已保存。")
+                }
+            } catch NinebotTftOtaError.cancelled {
+                let acked = await MainActor.run { () -> Int in
+                    self.stageText = "已取消，仪表状态待确认"
+                    return self.progressSnapshot?.ackedPackets ?? 0
+                }
+                self.logger.endSession(outcome: "CANCELLED_BY_USER (acked=\(acked))")
+                await MainActor.run {
+                    self.showAlert(title: "已取消刷写", message: "请保持供电并确认仪表状态，详细日志已保存。")
+                }
             } catch {
                 let msg = error.localizedDescription
-                self.stageText = "❌ \(msg)"
-                self.logger.endSession(outcome: "FAILED: \(msg) (acked=\(self.progressSnapshot?.ackedPackets ?? 0))")
-                self.showAlert(
-                    title: "刷写结果待确认",
-                    message: "\(msg)\n\n请保持供电，核对仪表状态并保留本次日志。"
-                )
+                let acked = await MainActor.run { () -> Int in
+                    self.stageText = "❌ \(msg)"
+                    return self.progressSnapshot?.ackedPackets ?? 0
+                }
+                self.logger.endSession(outcome: "FAILED: \(msg) (acked=\(acked))")
+                await MainActor.run {
+                    self.showAlert(
+                        title: "刷写结果待确认",
+                        message: "\(msg)\n\n请保持供电，核对仪表状态并保留本次日志。"
+                    )
+                }
             }
         }
     }

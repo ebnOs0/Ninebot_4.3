@@ -786,6 +786,10 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         telemetryPoller.start { [weak self] board, index, length in
             Task { @MainActor [weak self] in
                 guard let self, self.authenticated, !self.disconnecting else { return }
+                if index == NinebotTelemetryRegister.packVoltage.index {
+                    guard self.purpose == .projection, self.wantsSession, self.phase == .active,
+                          !self.endingAfterStopWrite, self.outgoing.isEmpty else { return }
+                }
                 try? self.send(command: NinebotTelemetryRegister.cmdRead, destination: board,
                                index: index, payload: Data([length]))
             }
@@ -850,7 +854,9 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         if frame.command == NinebotTelemetryRegister.cmdReadACK || frame.command == NinebotTelemetryRegister.cmdInitiativeReport {
             NinebotBLEKeyMonitor.shared.ingestFrame(board: frame.src, command: frame.command, index: frame.index, payload: frame.payload)
             if frame.src == NinebotTelemetryRegister.boardDIS {
-                telemetryStore?.ingestFrame(board: frame.src, command: frame.command, index: frame.index, payload: frame.payload)
+                if authenticated && !disconnecting {
+                    telemetryStore?.ingestFrame(board: frame.src, command: frame.command, index: frame.index, payload: frame.payload)
+                }
                 return
             }
             if frame.src == 0x09 || frame.src == 0x23 {
@@ -1165,6 +1171,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         crypto = V2Crypto()
         authenticated = false
         telemetryPoller.stop()
+        telemetryStore?.clearVoltage()
         keyMonitorTimer?.cancel()
         keyMonitorTimer = nil
         authParameter = nil

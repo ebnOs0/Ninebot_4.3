@@ -289,8 +289,8 @@ final class ReceiverViewController: UIViewController {
     @objc private func chooseProjectionRate() { chooseRate(home:false) }
     private func chooseRate(home:Bool) {
         let a = UIAlertController(title:home ? "动态壁纸帧率" : "CarPlay 帧率",
-            message:home ? "仅调整原版动态壁纸。请停车后操作，保持投屏或在 90 秒内启动投屏。仪表将短暂显示同步画面。确认后退出投屏生效，仪表重启恢复 16 FPS。" : "调整手机向仪表发送画面的目标帧率。",preferredStyle:.alert)
-        for fps in (home ? [12,16,20,24] : ProjectionDisplayConfig.allowedFPSOptions) {
+            message:home ? "V39 支持 30 / 60 FPS。内置动画最高 24 帧，自定义壁纸按素材帧率限速。停车后同步，90 秒内启动投屏，退出投屏生效。重启恢复默认。" : "调整手机向仪表发送画面的目标帧率。",preferredStyle:.alert)
+        for fps in (home ? HomeRateSync.Target.wallpaper.options : ProjectionDisplayConfig.allowedFPSOptions) {
             a.addAction(UIAlertAction(title:"\(fps) FPS",style:.default) { _ in
                 if home { HomeRateSync.shared.select(fps) }
                 else { ProjectionDisplayConfigStore.shared.update { $0.carPlayFPS = fps } }

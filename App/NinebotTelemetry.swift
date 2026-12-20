@@ -7,6 +7,7 @@ enum NinebotTelemetryRegister: UInt8, CaseIterable {
     case speed = 0x26
     /// Instantaneous motor power: signed int16 LE = Watts (negative = regen braking)
     case power = 0xBD
+    case packVoltage = 0xB1 // DIS rVrlaVoltage, centivolts
     /// Battery State of Charge (SOC): int16 LE = 0..100 %
     case battery = 0xB5
     /// Estimated remaining range: int16 LE × 0.1 = km
@@ -33,6 +34,12 @@ enum NinebotTelemetryRegister: UInt8, CaseIterable {
 struct NinebotTelemetrySnapshot: Equatable {
     var speedKmh: Double = 0
     var powerWatts: Int = 0
+    var packCentivolts: UInt16?
+    var voltageAt: TimeInterval = 0
+    func freshVoltage(at t: TimeInterval) -> UInt16? {
+        guard !isSimulated, t >= voltageAt, t - voltageAt <= 2.5 else { return nil }
+        return packCentivolts
+    }
     var batteryPercent: Int = 0
     var remainingRangeKm: Double = 0
     var tripDistanceKm: Double = 0
@@ -115,6 +122,14 @@ final class NinebotTelemetryStore {
             return false
         }
         let rawU16 = UInt16(payload[payload.startIndex]) | (UInt16(payload[payload.startIndex + 1]) << 8)
+        if reg == .packVoltage {
+            guard payload.count == 2 else { return false }
+            lock.withLock {
+                snapshot.packCentivolts = (1000...15000).contains(rawU16) ? rawU16 : nil
+                snapshot.voltageAt = now
+            }
+            return true // Never refresh speed, battery, or auto-switch timestamps here.
+        }
         let rawI16 = Int16(bitPattern: rawU16)
 
         let (updated, handlers): (NinebotTelemetrySnapshot, [(NinebotTelemetrySnapshot) -> Void]) = lock.withLock {
@@ -127,6 +142,7 @@ final class NinebotTelemetryStore {
                 // Official transform: signed int16 Watts (negative = regen)
                 snapshot.powerWatts = Int(rawI16)
                 snapshot.hasPower = true
+            case .packVoltage: break
             case .battery:
                 snapshot.batteryPercent = min(100, max(0, Int(rawI16)))
                 snapshot.hasBattery = true
@@ -159,6 +175,9 @@ final class NinebotTelemetryStore {
         }
     }
 
+    func clearVoltage() {
+        lock.withLock { snapshot.packCentivolts = nil }
+    }
     func reset() {
         let (updated, handlers): (NinebotTelemetrySnapshot, [(NinebotTelemetrySnapshot) -> Void]) = lock.withLock {
             snapshot = NinebotTelemetrySnapshot()
@@ -209,6 +228,13 @@ final class NinebotTelemetryPoller {
             let slow = NinebotTelemetryRegister.slowGroup[slowIdx]
             queue.asyncAfter(deadline: .now() + .milliseconds(45)) { [weak self] in
                 self?.sendRead?(slow.board, slow.index, slow.readLength)
+            }
+        }
+        // Separate slot from existing polls. No retries or extra control writes.
+        if tickCount % 12 == 1 {
+            let reg = NinebotTelemetryRegister.packVoltage
+            queue.asyncAfter(deadline: .now() + .milliseconds(45)) { [weak self] in
+                self?.sendRead?(reg.board, reg.index, reg.readLength)
             }
         }
         tickCount &+= 1

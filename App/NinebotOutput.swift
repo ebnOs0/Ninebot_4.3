@@ -11,7 +11,8 @@ final class NinebotOutput {
     private static let reportKey = "ninebot43LastProjectionReport"
     static var lastProjectionReport: String? { UserDefaults.standard.string(forKey: reportKey) }
 
-    private let queue = DispatchQueue(label: "Ninebot_4.3.ninebot43", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "Ninebot_4.3.ninebot43", qos: .userInteractive)
+    private let decodeQueue = DispatchQueue(label: "Ninebot_4.3.ninebot43.decode", qos: .userInteractive)
     private var session: Session?
 
     deinit { stop() }
@@ -22,7 +23,7 @@ final class NinebotOutput {
                requestKeyframe: @escaping () -> Void,
                onCarPlayControl: ((CarPlayControl, UInt8) -> Void)? = nil) {
         stop()
-        let next = Session(queue: queue, onState: onState, onLog: onLog,
+        let next = Session(queue: queue, decodeQueue: decodeQueue, onState: onState, onLog: onLog,
                            requestKeyframe: requestKeyframe, onCarPlayControl: onCarPlayControl)
         session = next
         queue.async {
@@ -45,6 +46,7 @@ final class NinebotOutput {
 
     private final class Session: @unchecked Sendable {
         let queue: DispatchQueue
+        let decodeQueue: DispatchQueue
         let onState: (String) -> Void
         let onLog: (String) -> Void
         let requestKeyframe: () -> Void
@@ -62,6 +64,8 @@ final class NinebotOutput {
         private var timer: DispatchSourceTimer?
         private var video: NinebotUDPSocket?
         private var control: NinebotUDPSocket?
+        private var voltageOutput: NinebotUDPSocket?
+        private var voltageSentAt: TimeInterval = -1
         private let jpegPacketizer = NinebotJPEGPacketizer()
         private var rateRequest: HomeRateSync.Request?
         private var rateStart = 0.0
@@ -103,10 +107,11 @@ final class NinebotOutput {
         private var jpegSendScheduled = false
         private var status = ""
 
-        init(queue: DispatchQueue, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
+        init(queue: DispatchQueue, decodeQueue: DispatchQueue, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
              requestKeyframe: @escaping () -> Void,
              onCarPlayControl: ((CarPlayControl, UInt8) -> Void)?) {
             self.queue = queue
+            self.decodeQueue = decodeQueue
             self.onState = onState
             self.onLog = onLog
             self.requestKeyframe = requestKeyframe
@@ -119,7 +124,7 @@ final class NinebotOutput {
             boundIP = local
             ProjectionControlBus.shared.resetForNewProjection()
             let t = DispatchSource.makeTimerSource(queue: queue)
-            t.schedule(deadline: .now(), repeating: .milliseconds(8), leeway: .milliseconds(2))
+            t.schedule(deadline: .now(), repeating: .milliseconds(4), leeway: .milliseconds(1))
             t.setEventHandler { [weak self] in self?.tick() }
             timer = t
             t.resume()
@@ -130,6 +135,9 @@ final class NinebotOutput {
             video?.close()
             control?.close()
             video = nil
+            voltageOutput?.close()
+            voltageOutput = nil
+            voltageSentAt = -1
             control = nil
             pendingJPEGHeartbeats.removeAll()
             lastReply = nil
@@ -195,7 +203,7 @@ final class NinebotOutput {
             if needsKeyframe { requestKeyframe() }
             guard accepted else { return }
             let inputTime = ProcessInfo.processInfo.systemUptime
-            queue.async { [self] in
+            decodeQueue.async { [self] in
                 defer { lock.withLock { queued -= 1 } }
                 guard lock.withLock({ !cancelled && acceptingFrames }) else { return }
                 decode(data, keyframe: keyframe, inputTime: inputTime)
@@ -237,11 +245,14 @@ final class NinebotOutput {
                 }
                 if let error { throw error }
                 if let image {
-                    decodedFrames += 1
-                    latest = image
-                    fresh = true
-                    pendingJPEGInputTime = lastReply == nil ? nil : inputTime
-                    scheduleFreshJPEG()
+                    queue.async { [weak self] in
+                        guard let self, self.active else { return }
+                        self.decodedFrames += 1
+                        self.latest = image
+                        self.fresh = true
+                        self.pendingJPEGInputTime = self.lastReply == nil ? nil : inputTime
+                        self.scheduleFreshJPEG()
+                    }
                 }
             } catch {
                 decoder?.invalidate()
@@ -265,6 +276,24 @@ final class NinebotOutput {
             do {
                 if now >= nextHeartbeat {
                     nextHeartbeat = now + 1
+                    let snap = NinebotTelemetryStore.shared.current
+                    if let lastReply, now-lastReply < Self.jpegReplyTimeout,
+                       let cv = snap.freshVoltage(at: now), snap.voltageAt != voltageSentAt,
+                       !boundIP.isEmpty {
+                        if voltageOutput == nil {
+                            voltageOutput = try? NinebotUDPSocket(localIP: boundIP, localPort: 0, remoteIP: targetIP, remotePort: 16871)
+                        }
+                        if let output = voltageOutput {
+                            let msg = Data([78, 51, 86, 49, UInt8(cv >> 8), UInt8(truncatingIfNeeded: cv)])
+                            do {
+                                try output.send(msg, retryOnBackpressure: false)
+                                voltageSentAt = snap.voltageAt
+                            } catch {
+                                output.close()
+                                voltageOutput = nil
+                            }
+                        }
+                    }
                     counter &+= 1
                     heartbeatAttempts += 1
                     do {
@@ -419,7 +448,12 @@ final class NinebotOutput {
             }
             if !fresh, now - lastFrame < 0.25 { return }
 
-            nextVideoFrame = now + (1.0 / Double(fps))
+            let interval = 1.0 / Double(fps)
+            if now - nextVideoFrame > interval * 2 || nextVideoFrame == 0 {
+                nextVideoFrame = now + interval
+            } else {
+                nextVideoFrame += interval
+            }
             lastFrame = now
             let bounds = CGRect(x: 0, y: 0, width: format.width, height: format.height)
             let refresh = fresh
@@ -447,9 +481,14 @@ final class NinebotOutput {
             jpegTimestamp = UInt32(truncatingIfNeeded: Self.unixMilliseconds)
             let packets = try jpegPacketizer.packets(for: jpeg, timestamp: jpegTimestamp)
             do {
-                for packet in packets {
+                let pace = packets.count > 8
+                for (idx, packet) in packets.enumerated() {
                     guard active else { return }
                     try video.send(packet)
+                    // Gentle micro-pacing prevents D13x AIC8800 Wi-Fi RX ring drops at 25-60 FPS.
+                    if pace && ((idx + 1) % 6 == 0) && (idx + 1) < packets.count {
+                        usleep(80)
+                    }
                 }
                 sentPicture = true
                 jpegFramesSent += 1
@@ -525,10 +564,15 @@ final class NinebotOutput {
             if let lastReply, ProcessInfo.processInfo.systemUptime - lastReply < Self.jpegReplyTimeout {
                 try? control?.send(jpegPacketizer.bye(timestamp: jpegTimestamp, unixMilliseconds: Self.unixMilliseconds))
             }
+            voltageOutput?.close()
+            voltageOutput = nil
+            voltageSentAt = -1
             control = nil
             video = nil
-            decoder?.invalidate()
-            decoder = nil
+            decodeQueue.async { [weak self] in
+                self?.decoder?.invalidate()
+                self?.decoder = nil
+            }
             latest = nil
         }
     }

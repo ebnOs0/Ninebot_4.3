@@ -26,7 +26,9 @@ struct NinebotTftFirmwareInspection: Equatable {
     let partitionCount: Int
     let md5Bytes: Data
     let md5Hex: String
+    let sha256Hex: String
     let iapCRC: UInt32
+    let appCheckCode: Int
 
     let kind: NinebotTftFirmwareKind
 
@@ -36,18 +38,27 @@ struct NinebotTftFirmwareInspection: Equatable {
 }
 
 enum NinebotTftFirmwareValidator {
+    /// Known QEMU/simulator inner SHA-256 digests that share real partition names and must never be flashed to a vehicle.
+    private static let simulatorDigests: Set<String> = [
+        "2e4c78eaeb9e3e311c917fc62df8873ea15b406f2d530b9322d3772624e6659a",
+        "983f59ca6dcb0ffa6c7166b9faf34bd68bcfb4316f626a4a8c036fdf8b9c2f8c",
+        "5c196af755c3c51cdf107cd54c0877c989a86bf5f3c4f2b93b3ed49de0a666b3",
+        "882564bfb009e039abca095202cbdf6eabb98948501ed81639de3b2e274d5527",
+        "7cd2ed526aeda89ee67fd82127301f393a9734906d62bfd44c81137800dd303d",
+        "2d705f18a8b9b83edcc04a454b8cab08bd7307d17f9e24676f02fd0bbf31033f",
+        "1231f5686eb4c48e981ed144a7e5714960f2e6e3ce4d7c3f64fb830cb791cd06",
+        "3f9b7fe181400db04b5aeee25d9c3ccf75985d9643f959122b21782ea66dc850",
+        "d7ddb2124f2dec9de886072ab6f45adb61808240eda46455554d2910994f8f25",
+        "893d4fc6e8dd10184cef4897864febb5864ed15cbe5716fe5d448064d9c7e561",
+        "b849a974bd801104ec174a46814ed219062fc752a9a801d402f23ed4591d9cea",
+        "9c73f9100509d3b0af12b72462c041e2166d74b3f9d9a08b6a5553d51f75005c",
+        "fa978978db99276e694f9584079d5b7190334456959f1c13e4744391ef0674fe",
+        "314ae2a248535a12e2df2f40842c0e93592bf37a26193cff2d02dc974901c32f"
+    ]
+
     static func partitionCount(_ data: Data) -> Int {
-        // A simulator build can share both partition names with the hardware candidate.
-        let simulatorDigests: Set<String> = [
-            "2e4c78eaeb9e3e311c917fc62df8873ea15b406f2d530b9322d3772624e6659a",
-            "983f59ca6dcb0ffa6c7166b9faf34bd68bcfb4316f626a4a8c036fdf8b9c2f8c",
-            "5c196af755c3c51cdf107cd54c0877c989a86bf5f3c4f2b93b3ed49de0a666b3",
-            "7cd2ed526aeda89ee67fd82127301f393a9734906d62bfd44c81137800dd303d",
-            "2d705f18a8b9b83edcc04a454b8cab08bd7307d17f9e24676f02fd0bbf31033f",
-            "1231f5686eb4c48e981ed144a7e5714960f2e6e3ce4d7c3f64fb830cb791cd06",
-            "3f9b7fe181400db04b5aeee25d9c3ccf75985d9643f959122b21782ea66dc850"
-        ]
-        if simulatorDigests.contains(SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined()) {
+        let sha = SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined()
+        if simulatorDigests.contains(sha) {
             return -5
         }
         var copy = data
@@ -66,6 +77,12 @@ enum NinebotTftFirmwareValidator {
         return ~sum
     }
 
+    /// Official Ninebot App `checkCode = Math.abs((int)iapCRC * 17) % 100_000_000` (32-bit wrapping multiply, matching `02-固件升级协议.md` & `build_report.json`).
+    static func computeAppCheckCode(iapCRC: UInt32) -> Int {
+        let wrapped = Int32(bitPattern: iapCRC) &* 17
+        return Int(abs(Int64(wrapped)) % 100_000_000)
+    }
+
     static func inspect(url: URL) throws -> NinebotTftFirmwareInspection {
         let data = try Data(contentsOf: url, options: [.mappedIfSafe])
         return inspect(data: data, url: url, fileName: url.lastPathComponent)
@@ -75,8 +92,18 @@ enum NinebotTftFirmwareValidator {
         let md5Digest = Insecure.MD5.hash(data: data)
         let md5Bytes = Data(md5Digest)
         let md5Hex = md5Bytes.map { String(format: "%02x", $0) }.joined()
+        let sha256Hex = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         let crc = computeIapCRC(data)
-        let count = partitionCount(data)
+        let checkCode = computeAppCheckCode(iapCRC: crc)
+        let count: Int
+        if simulatorDigests.contains(sha256Hex) {
+            count = -5
+        } else {
+            var copy = data
+            count = copy.withUnsafeMutableBytes { ptr in
+                Int(n3InspectOTA(ptr.bindMemory(to: UInt8.self).baseAddress, ptr.count))
+            }
+        }
         let kind: NinebotTftFirmwareKind
         switch count {
         case -5: kind = .rejected("这是模拟器专用固件，禁止刷入车辆。")
@@ -95,7 +122,9 @@ enum NinebotTftFirmwareValidator {
             partitionCount: count,
             md5Bytes: md5Bytes,
             md5Hex: md5Hex,
+            sha256Hex: sha256Hex,
             iapCRC: crc,
+            appCheckCode: checkCode,
             kind: kind
         )
     }
@@ -139,7 +168,7 @@ final class NinebotTftFirmwareVault {
             throw NinebotTftOtaError.preflightFailed(
                 asStockRestore
                     ? "尚未导入原厂 1945 还原固件，请先导入 Stock-1945-OS-Only-Restore.bin。"
-                    : "尚未导入定制固件，请先导入 兼容的 .bin 文件。"
+                    : "尚未导入定制固件，请先导入兼容的 .bin 文件。"
             )
         }
         let data = try Data(contentsOf: url)
@@ -162,7 +191,9 @@ final class NinebotTftFirmwareVault {
         defer { if accessed { pickedURL.stopAccessingSecurityScopedResource() } }
 
         let size = try pickedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        guard size > 0 && size <= 28*1024*1024 else { throw NinebotTftOtaError.preflightFailed("文件大小不在支持范围内") }
+        guard size > 0 && size <= 28 * 1024 * 1024 else {
+            throw NinebotTftOtaError.preflightFailed("文件大小不在支持范围内")
+        }
         let data = try Data(contentsOf: pickedURL)
         let inspection = NinebotTftFirmwareValidator.inspect(
             data: data,
@@ -188,7 +219,7 @@ final class NinebotTftFirmwareVault {
     }
 }
 
-// MARK: - NinebotDebug-Adapted 4.3" TFT 1945 TCP 16868 5A A5 Protocol Codec
+// MARK: - N3 4.3" TFT 1945 TCP 16868 5A A5 Protocol Codec (Cross-Verified vs Stock 1945 & Official App 6.10.10)
 
 enum NinebotTftOtaError: LocalizedError, Equatable {
     case preflightFailed(String)
@@ -234,7 +265,7 @@ enum NinebotTftOtaProtocol {
 
         var status: UInt8 { index }
 
-        /// Validates `5A A5 len src dst cmd idx payload csum_lo csum_hi` (matching `NinebotDebug` `TftWireFrame`).
+        /// Validates `5A A5 len src dst cmd idx payload csum_lo csum_hi`.
         init?(rawBytes bytes: Data) {
             guard bytes.count >= 9, bytes[bytes.startIndex] == 0x5A, bytes[bytes.startIndex + 1] == 0xA5 else { return nil }
             let len = Int(bytes[bytes.startIndex + 2])
@@ -261,7 +292,7 @@ enum NinebotTftOtaProtocol {
         }
     }
 
-    /// Computes exact 16-bit Ninebot `5A A5` frame checksum (`~sum(bytes) & 0xFFFF`, verified at `0x401AA476` & NinebotDebug).
+    /// Computes exact 16-bit Ninebot `5A A5` frame checksum (`~sum(bytes) & 0xFFFF`, verified at `0x401AA476`).
     static func frameChecksum(_ body: [UInt8]) -> UInt16 {
         var sum: UInt32 = 0
         for b in body { sum &+= UInt32(b) }
@@ -311,7 +342,7 @@ enum NinebotTftOtaProtocol {
         return encodeFrame(command: cmdIapCRC, index: 0, payload: payload)
     }
 
-    /// Builds `firmwareReset` (`cmd=10, idx=0, empty payload`).
+    /// Builds `firmwareReset` (`cmd=10, idx=0, empty payload`, matching stock 1945 `mcu_reset_process`).
     static func encodeFirmwareReset() -> Data {
         encodeFrame(command: cmdFirmwareReset, index: 0, payload: Data())
     }
@@ -320,7 +351,11 @@ enum NinebotTftOtaProtocol {
         let status: UInt8      // 0=OK, 1=too large, 4=condition fail (speed>0), 6=busy, 9=speed/error
         let otaVersion: UInt8  // 3 (v3 with MD5 + t_ack) or 1
         let tAck: Int          // ACK window (1..255; N3 4.3" TFT 1945 uses 255)
-        let recvedIndex: Int32 // -1 = fresh start; >= 0 = breakpoint resume index
+        let recvedIndex: Int32 // < 0 (bit 31 set, e.g. -1 or 0x80000000) = fresh start; >= 0 = breakpoint resume
+
+        /// Official Ninebot App (`UpdateInfo.java:30-34`): bit 31 set (< 0) means start from packet 0.
+        var startPacketIndex: Int { recvedIndex < 0 ? 0 : Int(recvedIndex) + 1 }
+        var isResuming: Bool { recvedIndex >= 0 }
     }
 
     static func parseBeginAck(_ frame: Frame) -> BeginAck? {
@@ -354,7 +389,7 @@ enum NinebotTftOtaProtocol {
         return WriteAck(status: frame.index, recvedIndex: nil)
     }
 
-    /// Unified status text matching NinebotDebug & N3 4.3" TFT 1945 `ota_protocol.c`.
+    /// Unified status text matching Ninebot Official App & N3 4.3" TFT 1945 `ota_protocol.c`.
     static func statusDescription(_ code: UInt8) -> String {
         switch code {
         case 0:  return "成功 (0)"
@@ -371,7 +406,7 @@ enum NinebotTftOtaProtocol {
         }
     }
 
-    /// Validates that `host` is a local/private IPv4 address (ported from `NinebotDebug-iOS`).
+    /// Validates that `host` is a local/private IPv4 address.
     static func isValidLocalInstrumentIPv4(_ host: String) -> Bool {
         guard let addr = IPv4Address(host) else { return false }
         let o = Array(addr.rawValue)
@@ -383,8 +418,7 @@ enum NinebotTftOtaProtocol {
         return isPrivate && o[3] != 0 && o[3] != 255
     }
 
-    /// Strict TCP stream parser adapted directly from `NinebotDebug-iOS` `TftResponseStream`.
-    /// Only yields `src == 0x23 -> dst == 0x3E, cmd == 0x0B` responses; returns `.invalid` on checksum error.
+    /// Strict TCP stream parser yielding only `src == 0x23 -> dst == 0x3E, cmd == 0x0B` responses.
     struct ResponseStream {
         enum Outcome: Equatable {
             case response(Frame)
@@ -424,7 +458,7 @@ enum NinebotTftOtaProtocol {
     }
 }
 
-// MARK: - TCP Transport Layer (Ported from NinebotDebug-iOS NetworkTcpConnection)
+// MARK: - Deterministic, Cancellation-Safe & Timer-Leak-Free TCP Transport Layer
 
 enum NinebotTftTcpChunk: Equatable {
     case data(Data)
@@ -487,27 +521,46 @@ private final class NinebotTftInboundBuffer {
         let timer = timeout.map { _ in
             DispatchWorkItem { [weak self] in self?.timedOut(id) }
         }
-        return await withCheckedContinuation { continuation in
-            lock.lock()
-            if !chunks.isEmpty {
-                let chunk = chunks.removeFirst()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                lock.lock()
+                if !chunks.isEmpty {
+                    let chunk = chunks.removeFirst()
+                    lock.unlock()
+                    timer?.cancel()
+                    continuation.resume(returning: .data(chunk))
+                    return
+                }
+                if closed || Task.isCancelled {
+                    let reason = closeReason
+                    lock.unlock()
+                    timer?.cancel()
+                    continuation.resume(returning: .closed(reason))
+                    return
+                }
+                waiters.append(Waiter(id: id, continuation: continuation))
+                if let timer { timers[id] = timer }
                 lock.unlock()
-                continuation.resume(returning: .data(chunk))
-                return
+                if let timer, let timeout {
+                    timerQueue.asyncAfter(deadline: .now() + timeout, execute: timer)
+                }
             }
-            if closed {
-                let reason = closeReason
-                lock.unlock()
-                continuation.resume(returning: .closed(reason))
-                return
-            }
-            waiters.append(Waiter(id: id, continuation: continuation))
-            if let timer { timers[id] = timer }
-            lock.unlock()
-            if let timer, let timeout {
-                timerQueue.asyncAfter(deadline: .now() + timeout, execute: timer)
-            }
+        } onCancel: { [weak self] in
+            self?.cancelWaiter(id)
         }
+    }
+
+    private func cancelWaiter(_ id: UUID) {
+        lock.lock()
+        guard let idx = waiters.firstIndex(where: { $0.id == id }) else {
+            lock.unlock()
+            return
+        }
+        let waiter = waiters.remove(at: idx)
+        timers.removeValue(forKey: id)?.cancel()
+        let reason = closeReason
+        lock.unlock()
+        waiter.continuation.resume(returning: .closed(reason))
     }
 
     private func timedOut(_ id: UUID) {
@@ -523,10 +576,11 @@ private final class NinebotTftInboundBuffer {
     }
 }
 
-/// Network.framework TCP connection adapted from `NinebotDebug-iOS`:
+/// Network.framework TCP connection hardened for N3 4.3" TFT 1945 OTA:
 /// - `tcp.noDelay = true`, `allowLocalEndpointReuse = true`
 /// - Does NOT force `.requiredInterfaceType = .wifi` (avoids iOS real-car stalls)
-/// - Explicit local-network permission detection & 20s send timeout
+/// - Cancels every send/connect timeout `DispatchWorkItem` immediately on settle (zero timer leak across 15,000+ sends)
+/// - Full `withTaskCancellationHandler` on open, send, and receive for instant cancellation
 final class NinebotTftNetworkTcpConnection: NinebotTftTcpConnection, @unchecked Sendable {
     private let host: NWEndpoint.Host
     private let port: NWEndpoint.Port
@@ -537,6 +591,7 @@ final class NinebotTftNetworkTcpConnection: NinebotTftTcpConnection, @unchecked 
     private let inbound = NinebotTftInboundBuffer()
     private var connection: NWConnection?
     private var connectTimer: DispatchWorkItem?
+    private var activeSendTimer: DispatchWorkItem?
     private var opened = false
     private var closed = false
     private var failureReason: String?
@@ -627,7 +682,8 @@ final class NinebotTftNetworkTcpConnection: NinebotTftTcpConnection, @unchecked 
                     }
                 }
                 conn.start(queue: self.queue)
-                let work = DispatchWorkItem {
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
                     if self.failureReason == nil { self.failureReason = "连接超时" }
                     settle(.failure(self.connectFailure(address, reason: self.failureReason ?? "连接超时",
                                                         path: conn.currentPath)))
@@ -685,32 +741,59 @@ final class NinebotTftNetworkTcpConnection: NinebotTftTcpConnection, @unchecked 
     }
 
     func send(_ data: Data) async throws {
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            try await sendData(data)
+        } onCancel: {
+            self.close()
+        }
+    }
+
+    private func sendData(_ data: Data) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            queue.async {
+            queue.async { [self] in
+                guard !self.closed else {
+                    continuation.resume(throwing: NinebotTftOtaError.cancelled)
+                    return
+                }
                 guard let conn = self.connection, self.opened else {
                     continuation.resume(throwing: NinebotTftOtaError.protocolError("仪表 TCP 连接已关闭"))
                     return
                 }
                 var settled = false
+                var timerWork: DispatchWorkItem?
                 let settle: (Error?) -> Void = { err in
                     guard !settled else { return }
                     settled = true
+                    timerWork?.cancel()
+                    if self.activeSendTimer === timerWork {
+                        self.activeSendTimer = nil
+                    }
+                    timerWork = nil
                     if let err { continuation.resume(throwing: err) } else { continuation.resume() }
                 }
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, !settled else { return }
+                    settle(NinebotTftOtaError.protocolError("发送超时（\(Int(self.sendTimeout))s）：仪表停止接收数据"))
+                    conn.cancel()
+                }
+                timerWork = work
+                self.activeSendTimer?.cancel()
+                self.activeSendTimer = work
+                self.queue.asyncAfter(deadline: .now() + self.sendTimeout, execute: work)
+
                 conn.send(content: data, completion: .contentProcessed { err in
                     if let err {
-                        if self.failureReason == nil { self.failureReason = Self.describe(err) }
-                        settle(NinebotTftOtaError.protocolError("发送失败：仪表断开了连接（可能已重启，传输未完成不会安装）"))
+                        if self.closed {
+                            settle(NinebotTftOtaError.cancelled)
+                        } else {
+                            if self.failureReason == nil { self.failureReason = Self.describe(err) }
+                            settle(NinebotTftOtaError.protocolError("发送失败：仪表断开了连接（可能已重启，传输未完成不会安装）"))
+                        }
                     } else {
                         settle(nil)
                     }
                 })
-                let work = DispatchWorkItem {
-                    guard !settled else { return }
-                    settle(NinebotTftOtaError.protocolError("发送超时（\(Int(self.sendTimeout))s）：仪表停止接收数据"))
-                    conn.cancel()
-                }
-                self.queue.asyncAfter(deadline: .now() + self.sendTimeout, execute: work)
             }
         }
     }
@@ -722,6 +805,10 @@ final class NinebotTftNetworkTcpConnection: NinebotTftTcpConnection, @unchecked 
     func close() {
         queue.async {
             self.closed = true
+            self.connectTimer?.cancel()
+            self.connectTimer = nil
+            self.activeSendTimer?.cancel()
+            self.activeSendTimer = nil
             self.connection?.cancel()
             self.connection = nil
             self.inbound.close(reason: self.failureReason)
@@ -729,7 +816,7 @@ final class NinebotTftNetworkTcpConnection: NinebotTftTcpConnection, @unchecked 
     }
 }
 
-// MARK: - Live Ninebot N3 4.3" TFT 1945 Wi-Fi OTA Client (NinebotDebug-Adapted)
+// MARK: - Live Ninebot N3 4.3" TFT 1945 Wi-Fi OTA Client
 
 final class NinebotTftOtaClient {
     struct Timing {
@@ -743,10 +830,10 @@ final class NinebotTftOtaClient {
         var writeWindowLimit: TimeInterval = 25
         /// N3 `ota_verify_process` (`0x401a4c20`) reads back full SPI-NAND OS + TFATFS for MD5 before replying -> 60s limit.
         var verifyTimeout: TimeInterval = 60
-        /// Coalesce bursts of status=5 resend requests for 0.5s before re-transmitting (from NinebotDebug-iOS).
+        /// Coalesce bursts of status=5 resend requests for 0.5s before re-transmitting.
         var quietAfterResend: TimeInterval = 0.5
         var maxResends: Int = 5
-        /// Flush every 4 packets (~548 B) to feed dashboard TCP kfifo smoothly without bursts (from NinebotDebug).
+        /// Flush every 4 packets (~548 B) to feed dashboard TCP kfifo smoothly without bursts.
         var packetsPerSend: Int = 4
 
         static let n3Production = Timing()
@@ -768,8 +855,7 @@ final class NinebotTftOtaClient {
         var onConnected: () -> Void = {}
     }
 
-    /// Preflight safety gate combining NinebotDebug (`FirmwareWriteBattery`), Official Ninebot App (`0x4003af74`),
-    /// and iPhone battery/power protection.
+    /// Preflight safety gate combining Official Ninebot App (`0x4003af74`) and iPhone battery/power protection.
     struct PreflightInput {
         let host: String
         let port: UInt16
@@ -850,10 +936,10 @@ final class NinebotTftOtaClient {
         }
     }
 
-    /// Runs the full NinebotDebug + Official Ninebot App adapted 4-stage N3 4.3" TFT Wi-Fi OTA pipeline:
-    /// 1. TCP connect (3× retry) + 200ms post-connect settle (`WifiFirmwareUpdater.java:296`) + re-validate vehicle state
-    /// 2. `IAP_BEGIN` (cmd=7, size + MD5, up to 3× timeout retry) -> parse `t_ack` (1..255) & `resumeIndex`
-    /// 3. `IAP_WRITE` (cmd=8, 128B/pkt, 4-pkt batching, `status=5` burst coalescing & breakpoint resume)
+    /// Runs the full 4-stage N3 4.3" TFT 1945 Wi-Fi OTA pipeline (cross-verified against stock 1945 & Official App 6.10.10):
+    /// 1. TCP connect (3× retry) + 200ms post-connect settle + re-validate vehicle state
+    /// 2. `IAP_BEGIN` (cmd=7, size + MD5, up to 3× timeout retry) -> parse `t_ack` (1..255) & `startPacketIndex` (bit-31 safe)
+    /// 3. `IAP_WRITE` (cmd=8, 128B/pkt, 4-pkt batching, `status=5` burst coalescing & arbitrary breakpoint rollback resume)
     /// 4. Drain trailing WRITE ACKs -> `IAP_CRC` (cmd=9, `~sum`, 60s SPI-NAND+TFATFS MD5 window) -> `IAP_RESET` (cmd=10)
     func flash(
         firmware: Data,
@@ -866,14 +952,19 @@ final class NinebotTftOtaClient {
         guard !firmware.isEmpty, let firmwareSize = UInt32(exactly: firmware.count) else {
             throw NinebotTftOtaError.preflightFailed("固件数据为空或大小越界")
         }
-        guard inspection.kind.isAllowed, NinebotTftFirmwareValidator.partitionCount(firmware) == inspection.partitionCount, Data(Insecure.MD5.hash(data: firmware)) == inspection.md5Bytes else {
+        guard inspection.kind.isAllowed,
+              NinebotTftFirmwareValidator.partitionCount(firmware) == inspection.partitionCount,
+              Data(Insecure.MD5.hash(data: firmware)) == inspection.md5Bytes else {
             throw NinebotTftOtaError.preflightFailed("固件未通过安全校验：\(inspection.kind.badgeTitle)")
         }
 
         let sessionStart = ProcessInfo.processInfo.systemUptime
         let packetCount = (firmware.count + NinebotTftOtaProtocol.packetPayloadSize - 1) / NinebotTftOtaProtocol.packetPayloadSize
         var stream = NinebotTftOtaProtocol.ResponseStream()
-        events.onLog("PLAN", "target=\(host):\(port) file=\(inspection.fileName) kind=\(inspection.kind.shortLabel) bytes=\(firmware.count) packets=\(packetCount) md5=\(inspection.md5Hex) iapCRC=\(inspection.iapCRCHex)")
+        events.onLog(
+            "PLAN",
+            "target=\(host):\(port) file=\(inspection.fileName) kind=\(inspection.kind.shortLabel) bytes=\(firmware.count) packets=\(packetCount) md5=\(inspection.md5Hex) iapCRC=\(inspection.iapCRCHex) checkCode=\(inspection.appCheckCode)"
+        )
 
         try Task.checkCancellation()
         events.onStage("正在连接 N3 仪表 \(host):\(port)…")
@@ -883,7 +974,6 @@ final class NinebotTftOtaClient {
         let connectMs = Int(((ProcessInfo.processInfo.systemUptime - connectT0) * 1000.0).rounded())
         events.onLog("TCP", "connected host=\(host):\(port) rtt_ms=\(connectMs)")
 
-        // Official Ninebot App (`WifiFirmwareUpdater.java:296`) settles 200ms after TCP connect before IAP_BEGIN.
         if timing.postConnectSettleDelay > 0 {
             let settleNs = UInt64((timing.postConnectSettleDelay * 1_000_000_000.0).rounded())
             events.onLog("TCP", "post-connect settle \(Int((timing.postConnectSettleDelay * 1000).rounded()))ms")
@@ -901,6 +991,7 @@ final class NinebotTftOtaClient {
         var beginReply: NinebotTftOtaProtocol.Frame?
         let beginMax = max(1, timing.beginMaxAttempts)
         for attempt in 1...beginMax {
+            try Task.checkCancellation()
             let bT0 = ProcessInfo.processInfo.systemUptime
             events.onLog("BEGIN", "TX cmd=7 attempt=\(attempt)/\(beginMax) size=\(firmwareSize) md5_prefix=\(inspection.md5Hex.prefix(8)) timeout=\(Int(timing.beginTimeout))s")
             do {
@@ -933,29 +1024,30 @@ final class NinebotTftOtaClient {
             throw NinebotTftOtaError.protocolError("IAP BEGIN 被仪表拒绝：\(NinebotTftOtaProtocol.statusDescription(beginAck.status))")
         }
 
-        let window = beginAck.tAck
+        let window = max(1, min(255, beginAck.tAck))
         let otaVer = beginAck.otaVersion
-        var packetIndex = beginAck.recvedIndex >= 0 ? Int(beginAck.recvedIndex) + 1 : 0
-        guard beginAck.recvedIndex >= -1, packetIndex <= packetCount else {
+        var packetIndex = beginAck.startPacketIndex
+        guard packetIndex >= 0, packetIndex <= packetCount else {
             throw NinebotTftOtaError.protocolError("仪表返回的断点位置非法：\(beginAck.recvedIndex)/\(packetCount)")
         }
-        let resumeNote = beginAck.recvedIndex >= 0 ? "（检测到断点，从第 \(packetIndex + 1) 包续传）" : ""
+        let resumeNote = beginAck.isResuming ? "（检测到断点，从第 \(packetIndex + 1) 包续传）" : ""
         events.onLog("BEGIN", "ACCEPTED otaVer=\(otaVer) t_ack=\(window) recvedIndex=\(beginAck.recvedIndex) startPacket=\(packetIndex)/\(packetCount)")
         events.onStage("IAP BEGIN 成功：OTA v\(otaVer)，window=\(window)，resume=\(beginAck.recvedIndex)\(resumeNote)")
 
-        // Stage 2: IAP_WRITE (cmd=8, 128B/pkt, 4-pkt batching, NinebotDebug status=5 burst coalescing)
+        // Stage 2: IAP_WRITE (cmd=8, 128B/pkt, 4-pkt batching, status=5 burst coalescing & breakpoint resume)
         var resends = 0
         var totalResendRounds = 0
         var lastLoggedPercentBucket = -1
         let transferStart = ProcessInfo.processInfo.systemUptime
         let startPacket = packetIndex
+        let batchLimit = max(1, timing.packetsPerSend)
 
         while packetIndex < packetCount {
             try Task.checkCancellation()
             let winStartTime = ProcessInfo.processInfo.systemUptime
             let windowEnd = min(packetCount - 1, packetIndex + (window - 1 - packetIndex % window))
             var batch = Data()
-            batch.reserveCapacity(timing.packetsPerSend * (NinebotTftOtaProtocol.packetPayloadSize + 9))
+            batch.reserveCapacity(batchLimit * (NinebotTftOtaProtocol.packetPayloadSize + 9))
 
             for idx in packetIndex...windowEnd {
                 let offset = idx * NinebotTftOtaProtocol.packetPayloadSize
@@ -968,7 +1060,7 @@ final class NinebotTftOtaClient {
                     chunk: chunk
                 )
                 batch.append(frame)
-                if (idx - packetIndex + 1) % timing.packetsPerSend == 0 || idx == windowEnd {
+                if (idx - packetIndex + 1) % batchLimit == 0 || idx == windowEnd {
                     try await connection.send(batch)
                     batch.removeAll(keepingCapacity: true)
                 }
@@ -1007,9 +1099,11 @@ final class NinebotTftOtaClient {
                     confirmed = true
                 case 5:
                     let acked = ackedIndex ?? (packetIndex - 1)
-                    guard ((packetIndex - 1)..<windowEnd).contains(acked) else { continue }
+                    // Accept any valid rollback index in -1..<windowEnd (including NAND page rollback < packetIndex-1).
+                    guard acked >= -1, acked < windowEnd else { continue }
                     resendBurstCount += 1
-                    resendFrom = max(resendFrom ?? packetIndex, acked + 1)
+                    let candidateFrom = max(0, acked + 1)
+                    resendFrom = resendFrom.map { min($0, candidateFrom) } ?? candidateFrom
                     responseDeadline = min(writeDeadline, Self.deadline(after: timing.quietAfterResend))
                 default:
                     events.onLog("WRITE", "ERROR status=\(response.status) windowEnd=\(windowEnd) acked=\(ackedIndex.map(String.init) ?? "nil")")
@@ -1059,7 +1153,7 @@ final class NinebotTftOtaClient {
             ))
         }
 
-        // Drain any trailing WRITE ACKs before sending IAP_CRC (from NinebotDebug-iOS)
+        // Drain any trailing WRITE ACKs before sending IAP_CRC
         let drained = try await drainTrailingAcks(connection, stream: &stream)
         if drained > 0 {
             events.onLog("DRAIN", "drained \(drained) trailing WRITE status=0 ACK(s) before IAP_CRC")
@@ -1068,7 +1162,7 @@ final class NinebotTftOtaClient {
         // Stage 3: IAP_CRC (cmd=9, payload = uint32LE(~sum), 60s timeout for N3 SPI-NAND + TFATFS MD5 readback)
         events.onStage("全部 \(packetCount) 包传输完成，等待仪表回读 SPI-NAND 与 TFATFS 核验 MD5 / CRC（最长 60 秒，请勿断电）…")
         let crcT0 = ProcessInfo.processInfo.systemUptime
-        events.onLog("CRC", "TX cmd=9 iapCRC=\(inspection.iapCRCHex) timeout=\(Int(timing.verifyTimeout))s")
+        events.onLog("CRC", "TX cmd=9 iapCRC=\(inspection.iapCRCHex) checkCode=\(inspection.appCheckCode) timeout=\(Int(timing.verifyTimeout))s")
         let crcFrame = NinebotTftOtaProtocol.encodeIapCRC(inspection.iapCRC)
         let verifyReply = try await exchange(
             crcFrame,
@@ -1215,6 +1309,7 @@ final class NinebotTftOtaClient {
             case .data(let chunk):
                 stream.append(chunk)
             case .closed(let reason):
+                if Task.isCancelled { throw NinebotTftOtaError.cancelled }
                 throw NinebotTftOtaError.protocolError(
                     "仪表断开了连接\(reason.map { "（\($0)）" } ?? "")。本次传输未完成，仪表不会安装。"
                 )

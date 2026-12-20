@@ -7,7 +7,7 @@ final class HomeRateSync {
     static let changed = Notification.Name("AsukaHomeRateChanged")
     enum Target: UInt8 {
         case wallpaper = 1, ring = 2
-        var options: [Int] { self == .ring ? [16,20,24,30] : [12,16,20,24] }
+        var options: [Int] { self == .ring ? [16,20,24,30] : [12,16,20,24,30,60] }
         var prefix: UInt32 { self == .ring ? 0x52330000 : 0x4e330000 }
     }
     struct Request {

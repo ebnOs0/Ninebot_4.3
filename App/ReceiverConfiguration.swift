@@ -12,7 +12,7 @@ struct ReceiverConfiguration {
     var port: UInt16 = 7000
     var width = 692
     var height = 474
-    var maxFPS = 30
+    var maxFPS = 60
     var videoCodec: VideoCodec = .h264
     var wifiChannel: UInt8 = 36
     var audioEnabled = false

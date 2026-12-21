@@ -63,10 +63,12 @@ open Ninebot_4.3.xcodeproj
 
 | 主题 | 说明 | 界面截图 | 主题文件 |
 | :--- | :--- | :---: | :--- |
-| **EVA 战术蜂窝** | 复刻 `eva_system01`：蜂窝底纹、扫描线大车速、档位六边形、输出功率柱、动态 SYNC 示波器，驻车 / 充电 / 高功率时显示警示带 | <img src="nbtheme-replicas/eva_system01/preview_2.png" width="320" alt="EVA 战术蜂窝"/> | [`eva_system01_43.nbtheme`](nbtheme-replicas/eva_system01/eva_system01_43.nbtheme) |
-| **KTM 赛道 · 大数字** | 复刻 `ktm_track_big`：斜杠零巨型车速、全宽反色功率尺带（0–4 kW）、档位阶梯、CarPlay 状态与 TCS 显示 | <img src="nbtheme-replicas/ktm_track_big/preview_2.png" width="320" alt="KTM 赛道 · 大数字"/> | [`ktm_track_big_43.nbtheme`](nbtheme-replicas/ktm_track_big/ktm_track_big_43.nbtheme) |
+| **EVA 战术蜂窝** | 复刻 `eva_system01`：蜂窝底纹、扫描线大车速、档位六边形、输出功率柱、动态 SYNC 示波器、换挡提示横幅，驻车 / 充电 / 高功率时显示警示带 | <img src="nbtheme-replicas/eva_system01/preview_2.png" width="320" alt="EVA 战术蜂窝"/> | [`eva_system01_43.nbtheme`](nbtheme-replicas/eva_system01/eva_system01_43.nbtheme) |
+| **KTM 赛道 · 大数字** | 复刻 `ktm_track_big`：斜杠零巨型车速、全宽反色功率尺带（0–4 kW）、档位阶梯、左右雷达注意 / 警告与 TCS 显示 | <img src="nbtheme-replicas/ktm_track_big/preview_2.png" width="320" alt="KTM 赛道 · 大数字"/> | [`ktm_track_big_43.nbtheme`](nbtheme-replicas/ktm_track_big/ktm_track_big_43.nbtheme) |
+| **BMW iDrive 8** | 复刻 `bmw_id8`：左右箭形车速 / ePower 仪表随档位变色（节能绿、标准蓝、运动红、X1 金、X2 紫），三角网格与底部光晕、能量回收箭头、READY / 驻车 / 充电状态牌 | <img src="nbtheme-replicas/bmw_id8/preview_2.png" width="320" alt="BMW iDrive 8"/> | [`bmw_id8_43.nbtheme`](nbtheme-replicas/bmw_id8/bmw_id8_43.nbtheme) |
+| **米系 UI** | 复刻米系固件内置仪表界面：两侧随车速滚动的刻度带、瞬时功率滑条、按档位变色的底部光晕，≥2000 W 切换金色「高能输出」点阵，底栏显示系统 / 故障、左右雷达与 TCS | <img src="nbtheme-replicas/miui_ui/preview_2.png" width="320" alt="米系 UI"/> | [`miui_ui_43.nbtheme`](nbtheme-replicas/miui_ui/miui_ui_43.nbtheme) |
 
-> 截图为 480×272 离线预览渲染。两套主题均复刻自 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware) 中的 `.ntm` 主题。
+> 截图为 480×272 离线预览渲染。四套主题均来自 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware)：EVA、KTM、BMW 复刻自其中的 `.ntm` 主题，米系 UI 复刻自该固件内置的仪表界面。
 
 ## 贡献与上游仓库
 

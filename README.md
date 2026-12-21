@@ -52,6 +52,22 @@ open Ninebot_4.3.xcodeproj
 
 > 注：以上仅收录 4.3 英寸彩屏车型，5 英寸屏车型（如 `Mz3 30`、`Fz5 110`、`Fz2 90`、`M95c+ MK2`、`M3 95c MAX` 等）不在本仓库适配范围内。
 
+## 自定义主题仓库（nbtheme-replicas）
+
+| 项目 | 说明 |
+| :--- | :--- |
+| **用途** | 存放适配 Asuka V38「自定义主题」的 `.nbtheme` 主题包，以及生成这些主题的构建脚本 |
+| **适用固件** | Asuka OS2 V38、OS3 V16 及以上固件（480×272）。`.nbtheme` 只替换仪表上的 `/data/themes/active.rfs`，不会刷写固件 |
+| **使用方式** | 手机 App 首页「自定义主题壁纸」→ 导入 `.nbtheme` → 连接仪表 Wi-Fi 推送；在仪表「设置 → 主题壁纸 → 壁纸模式」中选择 `CUSTOM THEME` |
+| **目录结构** | `nbtheme-replicas/tools/`：构建脚本（基于 [nbtheme-creator-pack](skills/nbtheme-creator-pack/SKILL.md) 编译器）；`nbtheme-replicas/out/<主题>/`：主题包、`theme.json`、素材与预览图 |
+
+| 主题 | 说明 | 界面截图 | 主题文件 |
+| :--- | :--- | :---: | :--- |
+| **EVA 战术蜂窝** | 复刻 `eva_system01`：蜂窝底纹、扫描线大车速、档位六边形、输出功率柱、动态 SYNC 示波器，驻车 / 充电 / 高功率时显示警示带 | <img src="nbtheme-replicas/out/eva_system01/preview_2.png" width="320" alt="EVA 战术蜂窝"/> | [`eva_system01_43.nbtheme`](nbtheme-replicas/out/eva_system01/eva_system01_43.nbtheme) |
+| **KTM 赛道 · 大数字** | 复刻 `ktm_track_big`：斜杠零巨型车速、全宽反色功率尺带（0–4 kW）、档位阶梯、CarPlay 状态与 TCS 显示 | <img src="nbtheme-replicas/out/ktm_track_big/preview_2.png" width="320" alt="KTM 赛道 · 大数字"/> | [`ktm_track_big_43.nbtheme`](nbtheme-replicas/out/ktm_track_big/ktm_track_big_43.nbtheme) |
+
+> 截图为 480×272 离线预览渲染。两套主题均复刻自 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware) 中的 `.ntm` 主题。
+
 ## 贡献与上游仓库
 
 - **MuoM1ng**：Ninebot_4.3 定制与维护（九号 N3 4.3 寸专属适配、动态壁纸、雷达与 HMI 重构）
@@ -60,6 +76,7 @@ open Ninebot_4.3.xcodeproj
 - **ChaoFro**： 感谢M95C固件贡献
 - **an安**：感谢Mz130解限速Dis固件贡献。dy：AN20101230
 - **感谢Steam Wallpaper创意工坊的蓝某灵** 借用了您的壁纸作为主题，如有侵权，请联系我删除。作者Steam主页：https://steamcommunity.com/profiles/76561198984749905
+- **ampm801031-ux**：上游项目 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware) 作者（九号 TFT 2.5.15「米系」主题固件与 NTM 主题包）。nbtheme-replicas 中的 EVA 战术蜂窝与 KTM 赛道 · 大数字主题复刻自该仓库，感谢开源！
 - 上游社区贡献者：**Margele**、**ZaNgVVB**、**chang797**
 
 上游与参考项目：NinebotDash、[CarWithin](https://github.com/xmz28/CarWithin)、ninebotdebug。沿用 [AGPL-3.0](LICENSE)，第三方组件声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)、LICENSES 和各组件目录。

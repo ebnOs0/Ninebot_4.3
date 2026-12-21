@@ -16,3 +16,5 @@ build/
 *.key
 *.mobileprovision
 .DS_Store
+
+__pycache__/

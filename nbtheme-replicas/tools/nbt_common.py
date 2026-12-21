@@ -384,6 +384,10 @@ def render_engine(theme: dict, assets: dict[int, Image.Image], bg: Image.Image |
 # Packaging
 # --------------------------------------------------------------------------------------------
 
+# Field test: a 480x220 PNG (~412 KiB as ARGB8888) rendered garbage past ~250 KiB of decoded rows on the dashboard.
+MAX_DECODED_BYTES = 128 * 1024
+
+
 def firmware_checks(theme: dict, assets: dict[str, bytes]) -> None:
     """Mirror of the on-device acceptance checks in theme_loader.h (theme_load_path / theme_icon_ok)."""
     def icon_ok(i: int) -> bool:
@@ -391,6 +395,7 @@ def firmware_checks(theme: dict, assets: dict[str, bytes]) -> None:
         if i > 255 or d is None or not (24 <= len(d) <= tc.MAX_ICON_BYTES) or d[:8] != b"\x89PNG\r\n\x1a\n" or d[12:16] != b"IHDR":
             return False
         w, h = int.from_bytes(d[16:20], "big"), int.from_bytes(d[20:24], "big")
+        assert w * h * 4 <= MAX_DECODED_BYTES, f"a/{i:03d}.png {w}x{h} decodes to {w * h * 4 // 1024} KiB"
         return 0 < w <= TW and 0 < h <= TH
 
     bg = theme["background"]

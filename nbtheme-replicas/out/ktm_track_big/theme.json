@@ -48,7 +48,7 @@
       "visible": false,
       "x": 9,
       "y": 139,
-      "asset_base": 229,
+      "asset_base": 235,
       "asset_count": 11,
       "min": 0,
       "max": 100
@@ -155,7 +155,7 @@
       "name": "Range",
       "type": "digits",
       "prop": "range",
-      "x": 313,
+      "x": 315,
       "y": 252,
       "w": 7,
       "asset_base": 11,
@@ -343,11 +343,49 @@
       "max": 6
     },
     {
+      "name": "CarPlay",
+      "type": "frame_gauge",
+      "prop": "cp_state",
+      "x": 145,
+      "y": 252,
+      "asset_base": 229,
+      "asset_count": 3,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "name": "Gear Letter P",
+      "type": "icon",
+      "prop": "park",
+      "visible": false,
+      "x": 7,
+      "y": 27,
+      "asset_base": 232
+    },
+    {
+      "name": "Gear Ladder P",
+      "type": "icon",
+      "prop": "park",
+      "visible": false,
+      "x": 100,
+      "y": 36,
+      "asset_base": 233
+    },
+    {
+      "name": "Mode Name P",
+      "type": "icon",
+      "prop": "park",
+      "visible": false,
+      "x": 9,
+      "y": 252,
+      "asset_base": 234
+    },
+    {
       "name": "TCS",
       "type": "frame_gauge",
       "prop": "tcs",
       "visible": false,
-      "x": 410,
+      "x": 427,
       "y": 252,
       "asset_base": 227,
       "asset_count": 2,
@@ -509,6 +547,30 @@
       "param": 1
     },
     {
+      "widget": 33,
+      "prop": "park",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 34,
+      "prop": "park",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 35,
+      "prop": "park",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
       "widget": 1,
       "prop": "power",
       "op": ">=",
@@ -573,7 +635,7 @@
       "param": 0
     },
     {
-      "widget": 32,
+      "widget": 36,
       "prop": "tcs",
       "op": ">=",
       "threshold": 0,

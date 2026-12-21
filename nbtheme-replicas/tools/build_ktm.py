@@ -365,6 +365,36 @@ def build() -> None:
                            for g in N3_GEARS])
     a_tcs = bank.add_run([label_frame(50, 14, [(0, 11, F_UNIT, GRAY, "TCS", "ls"), (24, 11, F_TOP, c, t, "ls")])
                           for t, c in (("OFF", GRAY), ("ON", INK))])
+    cp_status = (("未连接", (90, 90, 90, 255)), ("已连接", INK), ("投屏中", REGEN))
+    # Bottom row: four items laid out by their widest content with equal gaps between them.
+    rng_digit_dx = round(F_CJK_S.getlength("续航")) + 3
+    widths = [
+        max(24 + F_TOP.getlength(g) + 4 + F_CJK.getlength(MODE_NAME[g]) for g in N3_GEARS),
+        F_UNIT.getlength("CarPlay") + 5 + 9 + max(F_CJK_S.getlength(t) for t, _ in cp_status),
+        rng_digit_dx + 3 * 7 + 3 + F_UNIT.getlength("km"),
+        24 + F_TOP.getlength("OFF"),
+    ]
+    gap = (TW - 2 * 9 - sum(widths)) / 3
+    bot_x, x = [], 9.0
+    for wd in widths:
+        bot_x.append(round(x))
+        x += wd + gap
+    mode_x, cp_x, rng_x, tcs_x = bot_x
+    cp_frames = []
+    for status, col in cp_status:
+        L = Layer((round(widths[1]) + 2, 14))
+        x = L.text(F_UNIT, 0, 11, GRAY, "CarPlay", "ls") + 5
+        if col == REGEN:
+            L.rrect(x, 4, x + 6, 10, 3, fill=REGEN)
+            x += 9
+        L.text(F_CJK_S, x, 11, col, status, "ls")
+        cp_frames.append(L.im)
+    a_cp = bank.add_run(cp_frames)
+    # Parking/side-stand keeps the last riding gear in TPROP_GEAR, and frame_gauge ignores set_asset,
+    # so P is drawn by opaque overlays shown on park==1.
+    p = N3_GEARS.index("P")
+    a_park_overlay = bank.add_run([Image.alpha_composite(Image.new("RGBA", bank.images[a + p].size, BLACK), bank.images[a + p])
+                                   for a in (a_gear, a_ladder, a_mode)])
     a_chg = bank.add_run([tape_frame(soc=s) for s in range(0, 101, 10)], colors=48)
 
     # ---------------- background
@@ -379,10 +409,7 @@ def build() -> None:
     bgL.text(F_CJK_S, 14, 202, GRAY, "实时功率", anchor="ls")
     bgL.text(F_CJK_S, SOC_X, 202, GRAY, "电量", anchor="ls")
     bgL.text(F_TOP, 25, 15, INK, ":", anchor="ms")
-    bgL.text(F_CJK_S, 292, 263, GRAY, "续航", anchor="ls")
-    bgL.text(F_CJK_S, 207, 263, INK, "仪表", anchor="rs")
-    for i, (dx, dw) in enumerate([(213, 3), (221, 3), (229, 13), (247, 3), (255, 3), (263, 3)]):
-        bgL.rrect(dx, 257, dx + dw + 1, 261, 2, fill=INK if i == 2 else (90, 90, 90, 255))
+    bgL.text(F_CJK_S, rng_x, 263, GRAY, "续航", anchor="ls")
     bg_img = bgL.im.convert("RGB")
     bg_files = {"bg/000.jpg": jpeg_bytes(bg_img, 64 * 1024)}
 
@@ -406,7 +433,7 @@ def build() -> None:
                 asset_base=a_soc_red, asset_count=3, suffix_asset=True)
     W(name="Hour", type="digits", prop="hour", x=23, y=4, w=7, align="right", asset_base=a_small, asset_count=2)
     W(name="Minute", type="digits", prop="minute", x=27, y=4, w=7, asset_base=a_small, asset_count=2, zero_pad_2=True)
-    W(name="Range", type="digits", prop="range", x=313, y=252, w=7, asset_base=a_small, asset_count=3, suffix_asset=True)
+    W(name="Range", type="digits", prop="range", x=rng_x + rng_digit_dx, y=252, w=7, asset_base=a_small, asset_count=3, suffix_asset=True)
     lamp_x0 = 86
     for i, (prop, _, _) in enumerate(lamp_defs):
         wi = W(name=f"Lamp {prop}", type="icon", prop=prop, visible=False, x=lamp_x0 + i * 13, y=5,
@@ -432,8 +459,12 @@ def build() -> None:
         wi = W(name=f"Fault {txt}", type="icon", prop="fault_mask", visible=False, x=fx, y=5, asset_base=a_faults + i)
         R(wi, "fault_mask", "bit", bit, "show", 1)
         fx += 27 if len(txt) <= 3 else 32
-    W(name="Mode Name", type="frame_gauge", prop="gear", x=9, y=252, asset_base=a_mode, asset_count=7, min=0, max=6)
-    w_tcs = W(name="TCS", type="frame_gauge", prop="tcs", visible=False, x=410, y=252, asset_base=a_tcs,
+    W(name="Mode Name", type="frame_gauge", prop="gear", x=mode_x, y=252, asset_base=a_mode, asset_count=7, min=0, max=6)
+    W(name="CarPlay", type="frame_gauge", prop="cp_state", x=cp_x, y=252, asset_base=a_cp, asset_count=3, min=0, max=2)
+    for k, (name, x, y) in enumerate((("Gear Letter P", 7, 27), ("Gear Ladder P", 100, 36), ("Mode Name P", mode_x, 252))):
+        wi = W(name=name, type="icon", prop="park", visible=False, x=x, y=y, asset_base=a_park_overlay + k)
+        R(wi, "park", "==", 1, "show", 1)
+    w_tcs = W(name="TCS", type="frame_gauge", prop="tcs", visible=False, x=tcs_x, y=252, asset_base=a_tcs,
               asset_count=2, min=0, max=1)
 
     R(w_tape, "power", ">=", HOT_W, "pulse_opa", 250)
@@ -459,8 +490,8 @@ def build() -> None:
     }
 
     scenes = [
-        ("驻车 P · 13:18", dict(gear=6, park=1, speed=0, power=0, soc=76, range=41, hour=13, minute=18, bt=1, tcs=1)),
-        ("D 28 km/h · 1.3 kW", dict(gear=4, speed=28, power=1300, soc=76, range=41, hour=13, minute=18, bt=1, wifi=1, lamp_low=1, lamp_pos=1, tcs=1)),
+        ("驻车 P（gear 仍为 D，park=1）", dict(gear=4, park=1, speed=0, power=0, soc=76, range=41, hour=13, minute=18, bt=1, tcs=1)),
+        ("D 28 km/h · 后台投屏中", dict(gear=4, cp_state=2, speed=28, power=1300, soc=76, range=41, hour=13, minute=18, bt=1, wifi=1, lamp_low=1, lamp_pos=1, tcs=1)),
         ("S 41 · 左转", dict(gear=5, speed=41, power=2600, soc=74, range=39, hour=13, minute=21, turn_l=1, lamp_low=1, tcs=1)),
         ("X1 46 · 满功率 3.6 kW", dict(gear=2, speed=46, power=3600, soc=70, range=36, hour=13, minute=25, lamp_high=1, tcs=1)),
         ("S 24 · 回收 -0.9 kW", dict(gear=5, speed=24, power=-900, regen=1, soc=69, range=35, hour=13, minute=26, tcs=0)),

@@ -284,30 +284,24 @@
     },
     {
       "name": "Park Dim",
-      "type": "icon",
+      "type": "box",
       "prop": "gear",
       "visible": false,
       "x": 0,
       "y": 18,
+      "w": 480,
+      "h": 220,
+      "color": "#0D0514",
+      "opa": 107
+    },
+    {
+      "name": "Park Tapes",
+      "type": "icon",
+      "prop": "gear",
+      "visible": false,
+      "x": 0,
+      "y": 96,
       "asset_base": 193
-    },
-    {
-      "name": "Park Tape",
-      "type": "icon",
-      "prop": "gear",
-      "visible": false,
-      "x": 0,
-      "y": 96,
-      "asset_base": 194
-    },
-    {
-      "name": "Park Tape",
-      "type": "icon",
-      "prop": "gear",
-      "visible": false,
-      "x": 0,
-      "y": 96,
-      "asset_base": 195
     },
     {
       "name": "Park Plate",
@@ -316,25 +310,16 @@
       "visible": false,
       "x": 139,
       "y": 87,
-      "asset_base": 196
+      "asset_base": 194
     },
     {
-      "name": "Charge Tape",
+      "name": "Charge Tapes",
       "type": "icon",
       "prop": "gear",
       "visible": false,
       "x": 0,
       "y": 96,
-      "asset_base": 197
-    },
-    {
-      "name": "Charge Tape",
-      "type": "icon",
-      "prop": "gear",
-      "visible": false,
-      "x": 0,
-      "y": 96,
-      "asset_base": 198
+      "asset_base": 195
     },
     {
       "name": "Charge Plate",
@@ -343,7 +328,7 @@
       "visible": false,
       "x": 139,
       "y": 87,
-      "asset_base": 199
+      "asset_base": 196
     },
     {
       "name": "Status Badge",
@@ -351,7 +336,7 @@
       "prop": "gear",
       "x": 198,
       "y": 0,
-      "asset_base": 200
+      "asset_base": 197
     },
     {
       "name": "Boost Tapes",
@@ -360,7 +345,7 @@
       "visible": false,
       "x": 0,
       "y": 0,
-      "asset_base": 204
+      "asset_base": 201
     },
     {
       "name": "Boost Tapes",
@@ -369,7 +354,7 @@
       "visible": false,
       "x": 0,
       "y": 219,
-      "asset_base": 205
+      "asset_base": 202
     },
     {
       "name": "Turn L",
@@ -378,7 +363,7 @@
       "visible": false,
       "x": 170,
       "y": 2,
-      "asset_base": 206
+      "asset_base": 203
     },
     {
       "name": "Turn R",
@@ -387,7 +372,7 @@
       "visible": false,
       "x": 286,
       "y": 2,
-      "asset_base": 207
+      "asset_base": 204
     }
   ],
   "rules": [
@@ -553,27 +538,11 @@
     },
     {
       "widget": 29,
-      "prop": "gear",
-      "op": "==",
-      "threshold": 6,
-      "action": "show",
-      "param": 1
-    },
-    {
-      "widget": 29,
-      "prop": "park",
-      "op": "==",
-      "threshold": 1,
-      "action": "show",
-      "param": 1
-    },
-    {
-      "widget": 29,
       "prop": "charging",
       "op": "==",
       "threshold": 1,
       "action": "show",
-      "param": 0
+      "param": 1
     },
     {
       "widget": 30,
@@ -585,70 +554,54 @@
     },
     {
       "widget": 31,
-      "prop": "charging",
-      "op": "==",
-      "threshold": 1,
-      "action": "show",
-      "param": 1
-    },
-    {
-      "widget": 32,
-      "prop": "charging",
-      "op": "==",
-      "threshold": 1,
-      "action": "show",
-      "param": 1
-    },
-    {
-      "widget": 33,
       "prop": "gear",
       "op": "==",
       "threshold": 6,
       "action": "set_asset",
-      "param": 201
+      "param": 198
     },
     {
-      "widget": 33,
+      "widget": 31,
       "prop": "park",
       "op": "==",
       "threshold": 1,
       "action": "set_asset",
-      "param": 201
+      "param": 198
     },
     {
-      "widget": 33,
+      "widget": 31,
       "prop": "power",
       "op": ">=",
       "threshold": 4250,
       "action": "set_asset",
-      "param": 203
+      "param": 200
     },
     {
-      "widget": 33,
+      "widget": 31,
       "prop": "charging",
       "op": "==",
       "threshold": 1,
       "action": "set_asset",
-      "param": 202
+      "param": 199
+    },
+    {
+      "widget": 32,
+      "prop": "power",
+      "op": ">=",
+      "threshold": 4250,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 33,
+      "prop": "power",
+      "op": ">=",
+      "threshold": 4250,
+      "action": "show",
+      "param": 1
     },
     {
       "widget": 34,
-      "prop": "power",
-      "op": ">=",
-      "threshold": 4250,
-      "action": "show",
-      "param": 1
-    },
-    {
-      "widget": 35,
-      "prop": "power",
-      "op": ">=",
-      "threshold": 4250,
-      "action": "show",
-      "param": 1
-    },
-    {
-      "widget": 36,
       "prop": "turn_l",
       "op": "==",
       "threshold": 1,
@@ -656,7 +609,7 @@
       "param": 700
     },
     {
-      "widget": 37,
+      "widget": 35,
       "prop": "turn_r",
       "op": "==",
       "threshold": 1,

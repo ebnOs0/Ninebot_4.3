@@ -384,22 +384,21 @@ def build() -> None:
       asset_base=a_spd, asset_count=3)
 
     # ---------------- park / charge overlays (crossing hazard tapes + plate)
-    dim = Layer((TW, TH))
-    dim.rect(0, 0, TW, round((419 - 31) * SY), (13, 5, 20, 107))
-    w_dim = W(name="Park Dim", type="icon", prop="gear", visible=False, x=0, y=round(31 * SY),
-              asset_base=bank.add(dim.im.crop((0, 0, TW, round((419 - 31) * SY))), 8))
+    w_dim = W(name="Park Dim", type="box", prop="gear", visible=False, x=0, y=round(31 * SY), w=TW,
+              h=round((419 - 31) * SY), color="#0D0514", opa=107)
     for prop, op, thr in (("gear", "==", 6), ("park", "==", 1), ("charging", "==", 1)):
         R(w_dim, prop, op, thr, "show", 1)
 
     def overlay(name: str, stripe, panel_col, plate_spr: int, caption: str, show_on, hide_on=None) -> None:
-        for ya, yb, sc in ((194.0, 240.0, 67.2), (238.0, 192.0, -67.2)):
-            a, ox, oy = add_matte(lambda fb, ya=ya, yb=yb, sc=sc: hazard_tape(fb, ya, yb, 34.0, sc, TAPE_BG, stripe, 255, TAPE_BG),
-                                  (0, 170, 854, 264), colors=32)
-            wi = W(name=f"{name} Tape", type="icon", prop="gear", visible=False, x=ox, y=oy, asset_base=a)
-            for p, o, t in show_on:
-                R(wi, p, o, t, "show", 1)
-            for p, o, t in hide_on or ():
-                R(wi, p, o, t, "show", 0)
+        def tapes(fb):
+            for ya, yb, sc in ((194.0, 240.0, 67.2), (238.0, 192.0, -67.2)):
+                hazard_tape(fb, ya, yb, 34.0, sc, TAPE_BG, stripe, 255, TAPE_BG)
+        a, ox, oy = add_matte(tapes, (0, 170, 854, 264), colors=32)
+        wi = W(name=f"{name} Tapes", type="icon", prop="gear", visible=False, x=ox, y=oy, asset_base=a)
+        for p, o, t in show_on:
+            R(wi, p, o, t, "show", 1)
+        for p, o, t in hide_on or ():
+            R(wi, p, o, t, "show", 0)
 
         def plate(fb):
             vm._draw_chamfer_panel(fb, 250.0, 156.0, 354.0, 92.0, 0.0, (10, 4, 14, 239), panel_col, 2.0, 2)

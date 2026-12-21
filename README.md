@@ -59,12 +59,12 @@ open Ninebot_4.3.xcodeproj
 | **用途** | 存放适配 Asuka V38「自定义主题」的 `.nbtheme` 主题包 |
 | **适用固件** | Asuka OS2 V38、OS3 V16 及以上固件（480×272）。`.nbtheme` 只替换仪表上的 `/data/themes/active.rfs`，不会刷写固件 |
 | **使用方式** | 手机 App 首页「自定义主题壁纸」→ 导入 `.nbtheme` → 连接仪表 Wi-Fi 推送；在仪表「设置 → 主题壁纸 → 壁纸模式」中选择 `CUSTOM THEME` |
-| **目录结构** | `nbtheme-replicas/out/<主题>/`：`.nbtheme` 主题包与界面截图 |
+| **目录结构** | `nbtheme-replicas/<主题>/`：`.nbtheme` 主题包与界面截图 |
 
 | 主题 | 说明 | 界面截图 | 主题文件 |
 | :--- | :--- | :---: | :--- |
-| **EVA 战术蜂窝** | 复刻 `eva_system01`：蜂窝底纹、扫描线大车速、档位六边形、输出功率柱、动态 SYNC 示波器，驻车 / 充电 / 高功率时显示警示带 | <img src="nbtheme-replicas/out/eva_system01/preview_2.png" width="320" alt="EVA 战术蜂窝"/> | [`eva_system01_43.nbtheme`](nbtheme-replicas/out/eva_system01/eva_system01_43.nbtheme) |
-| **KTM 赛道 · 大数字** | 复刻 `ktm_track_big`：斜杠零巨型车速、全宽反色功率尺带（0–4 kW）、档位阶梯、CarPlay 状态与 TCS 显示 | <img src="nbtheme-replicas/out/ktm_track_big/preview_2.png" width="320" alt="KTM 赛道 · 大数字"/> | [`ktm_track_big_43.nbtheme`](nbtheme-replicas/out/ktm_track_big/ktm_track_big_43.nbtheme) |
+| **EVA 战术蜂窝** | 复刻 `eva_system01`：蜂窝底纹、扫描线大车速、档位六边形、输出功率柱、动态 SYNC 示波器，驻车 / 充电 / 高功率时显示警示带 | <img src="nbtheme-replicas/eva_system01/preview_2.png" width="320" alt="EVA 战术蜂窝"/> | [`eva_system01_43.nbtheme`](nbtheme-replicas/eva_system01/eva_system01_43.nbtheme) |
+| **KTM 赛道 · 大数字** | 复刻 `ktm_track_big`：斜杠零巨型车速、全宽反色功率尺带（0–4 kW）、档位阶梯、CarPlay 状态与 TCS 显示 | <img src="nbtheme-replicas/ktm_track_big/preview_2.png" width="320" alt="KTM 赛道 · 大数字"/> | [`ktm_track_big_43.nbtheme`](nbtheme-replicas/ktm_track_big/ktm_track_big_43.nbtheme) |
 
 > 截图为 480×272 离线预览渲染。两套主题均复刻自 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware) 中的 `.ntm` 主题。
 

@@ -57,7 +57,7 @@ open Ninebot_4.3.xcodeproj
 | 项目 | 说明 |
 | :--- | :--- |
 | **用途** | 存放适配 Asuka V38「自定义主题」的 `.nbtheme` 主题包，以及生成这些主题的构建脚本 |
-| **适用固件** | Asuka OS2 V38（480×272）。`.nbtheme` 只替换仪表上的 `/data/themes/active.rfs`，不会刷写固件 |
+| **适用固件** | Asuka OS2 V38、OS3 V16 及以上固件（480×272）。`.nbtheme` 只替换仪表上的 `/data/themes/active.rfs`，不会刷写固件 |
 | **使用方式** | 手机 App 首页「自定义主题壁纸」→ 导入 `.nbtheme` → 连接仪表 Wi-Fi 推送；在仪表「设置 → 主题壁纸 → 壁纸模式」中选择 `CUSTOM THEME` |
 | **目录结构** | `nbtheme-replicas/tools/`：构建脚本（基于 [nbtheme-creator-pack](skills/nbtheme-creator-pack/SKILL.md) 编译器）；`nbtheme-replicas/out/<主题>/`：主题包、`theme.json`、素材与预览图 |
 

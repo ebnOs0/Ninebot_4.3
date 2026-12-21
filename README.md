@@ -79,7 +79,7 @@ open Ninebot_4.3.xcodeproj
 - **ChaoFro**： 感谢M95C固件贡献
 - **an安**：感谢Mz130解限速Dis固件贡献。dy：AN20101230
 - **感谢Steam Wallpaper创意工坊的蓝某灵** 借用了您的壁纸作为主题，如有侵权，请联系我删除。作者Steam主页：https://steamcommunity.com/profiles/76561198984749905
-- **ampm801031-ux**：上游项目 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware) 作者（九号 TFT 2.5.15「米系」主题固件与 NTM 主题包）。nbtheme-replicas 中的 EVA 战术蜂窝与 KTM 赛道 · 大数字主题复刻自该仓库，感谢开源！
+- **ampm801031-ux**：上游项目 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware) 作者（九号 TFT 2.5.15「米系」主题固件与 NTM 主题包）。nbtheme-replicas 中的 EVA 战术蜂窝、KTM 赛道 · 大数字、BMW iDrive 8 复刻自该仓库的 NTM 主题，米系 UI 复刻自该固件内置的仪表界面，感谢开源！
 - 上游社区贡献者：**Margele**、**ZaNgVVB**、**chang797**
 
 上游与参考项目：NinebotDash、[CarWithin](https://github.com/xmz28/CarWithin)、ninebotdebug。沿用 [AGPL-3.0](LICENSE)，第三方组件声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)、LICENSES 和各组件目录。

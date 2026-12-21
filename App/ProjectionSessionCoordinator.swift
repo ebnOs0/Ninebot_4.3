@@ -37,11 +37,13 @@ final class ProjectionSessionCoordinator {
     var onVideoFrame: ((Data, VideoCodec) -> Void)?
     var onStateChanged: (() -> Void)?
     var onNeedsWiFiPrompt: ((String) -> Void)?
+    var onErrorAlert: ((String, String) -> Void)?
     var onVideoSurfaceSuspend: (() -> Void)?
     var onVideoSurfaceResume: ((Bool) -> Void)?
     var onVideoSurfaceReset: (() -> Void)?
 
     private var bootstrapped = false
+    private var didScheduleKeychainMigration = false
     private var localStartupID: UUID?
     private var networkStartupTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
@@ -95,9 +97,13 @@ final class ProjectionSessionCoordinator {
     /// Silently upgrades saved Wi-Fi Keychain items from `WhenUnlocked` to `AfterFirstUnlockThisDeviceOnly`
     /// the first time the app opens unlocked so future locked-screen automations succeed without unlocking.
     func migrateKeychainForLockScreenIfUnlocked() {
+        guard !didScheduleKeychainMigration else { return }
         let ssids = WiFiPresetStore.presets().map(\.ssid)
         guard !ssids.isEmpty else { return }
-        WiFiCredentials.migrateToAfterFirstUnlockIfNeeded(for: ssids)
+        didScheduleKeychainMigration = true
+        DispatchQueue.global(qos: .utility).async {
+            WiFiCredentials.migrateToAfterFirstUnlockIfNeeded(for: ssids)
+        }
     }
 
     private func wireServices() {
@@ -337,8 +343,12 @@ final class ProjectionSessionCoordinator {
     func startNinebot43Projection(allowUIAlert: Bool = true, source: String = "manual") -> Bool {
         bootstrapIfNeeded(restoreBluetooth: false)
         guard let identity else {
+            let msg = "当前安装包未内置 CarPlay MFi 身份证书，且本机 Keychain 中也未导入证书。请安装带内置证书的 full 版本，或通过「文件 → Ninebot_4.3 → IdentityImport」导入证书后再试。"
             statusTitle = "缺少 CarPlay 身份证书"
+            statusSubtitle = msg
+            log("无法启动投屏：缺少 CarPlay 身份证书")
             recordBGStage("0.缺少MFi证书")
+            if allowUIAlert { onErrorAlert?("缺少 CarPlay 身份证书", msg) }
             onStateChanged?()
             return false
         }
@@ -546,7 +556,9 @@ final class ProjectionSessionCoordinator {
         if manualCooldown {
             ninebotVehicle.syncPassiveAutoWake(cooldownSeconds: 45)
         } else {
-            ninebotVehicle.syncPassiveAutoWake()
+            // Back off after automatic/failure stops so standing near the scooter cannot spin
+            // in an immediate BLE didConnect -> fail -> reconnect loop on the main thread.
+            ninebotVehicle.syncPassiveAutoWake(cooldownSeconds: 20)
         }
         onStateChanged?()
     }

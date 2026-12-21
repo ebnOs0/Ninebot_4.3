@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import AVFoundation
 import Compression
 import zlib
 
@@ -18,6 +19,44 @@ enum CustomThemeEngine {
     static let maxPkgBytes: Int = 2 * 1024 * 1024     // 2.0 MiB hard cap for vehicle active.rfs
     static let maxNbthemeBytes: Int = 4 * 1024 * 1024 // 4.0 MiB hard cap for universal .nbtheme
     static let maxStaticBgBytes: Int = 64 * 1024      // 64 KiB max static 480x272 JPEG
+    static let maxAnimFrameBytes: Int = 28 * 1024     // 28 KiB max per boot/anim JPEG frame
+    static let maxBootFrames: Int = 60                // Up to 60 frames (2.0s@30fps .. 4.0s@15fps)
+    static let flagCustomBoot: UInt16 = 0x04          // THFLAG_CUSTOM_BOOT (V20+, backward compatible)
+
+    enum BootAnimFps: UInt8, CaseIterable {
+        case fps15 = 0
+        case fps20 = 1
+        case fps24 = 2
+        case fps30 = 3
+        var hz: Int { [15, 20, 24, 30][Int(rawValue)] }
+        var title: String { "\(hz) FPS" }
+    }
+
+    /// Inspect optional V20/OS3.1 custom boot animation & 60 FPS VE ROI reuse metadata from active.rfs.
+    /// Returns (0, 0) for all legacy .nbtheme packages without boot animation.
+    static func inspectBootAnimation(in rfs: Data) -> (frames: Int, fps: Int) {
+        guard rfs.count >= 64, u32LE(rfs, 0) == themeMagic else { return (0, 0) }
+        let flags = u16LE(rfs, 6)
+        guard (flags & flagCustomBoot) != 0 else { return (0, 0) }
+        let r0 = rfs[rfs.startIndex + 35]
+        let count = Int(r0 & 0x3F)
+        guard count >= 1 && count <= maxBootFrames else { return (0, 0) }
+        let tier = Int((r0 >> 6) & 0x03)
+        return (count, [15, 20, 24, 30][tier])
+    }
+
+    /// Inspect OS3.1 wallpaper FPS & VE Zero-Decode ROI reuse eligibility (16px aligned, <=60 frames, <=196,608 px).
+    static func inspectWallpaperProfile(in rfs: Data) -> (mode: UInt8, fps: Int, frames: Int, veReuse: Bool) {
+        guard rfs.count >= 64, u32LE(rfs, 0) == themeMagic else { return (0, 0, 0, false) }
+        let mode = rfs[rfs.startIndex + 16]
+        let fps = Int(rfs[rfs.startIndex + 17])
+        let frames = Int(u16LE(rfs, 18))
+        let w = Int(u16LE(rfs, 24))
+        let h = Int(u16LE(rfs, 26))
+        let reuse = (mode == 3) && (1...60).contains(frames) && w > 0 && h > 0 &&
+                    (w % 16 == 0) && (h % 16 == 0) && (w * h * frames <= 196_608)
+        return (mode, fps, frames, reuse)
+    }
 
     enum Cmd: UInt8 {
         case hello = 0x01
@@ -170,10 +209,25 @@ enum CustomThemeEngine {
         withUnsafeBytes(of: &le) { d.append(contentsOf: $0) }
     }
 
-    /// Compile a 480x272 static JPEG into a ready-to-push active.rfs (<= 2.0 MiB).
-    static func compileStaticWallpaperRfs(jpeg480x272: Data, themeId: UInt32 = 3001, keepSafetyBar: Bool = true) throws -> Data {
+    /// Compile a 480x272 static JPEG + optional V20 custom boot animation into active.rfs (<= 2.0 MiB).
+    /// When bootFrames is empty, produces a 100% legacy-compatible active.rfs (flags without 0x04, reserved0=0).
+    static func compileStaticWallpaperRfs(
+        jpeg480x272: Data,
+        bootFrames: [Data] = [],
+        bootFps: BootAnimFps = .fps20,
+        themeId: UInt32 = 3001,
+        keepSafetyBar: Bool = true
+    ) throws -> Data {
         guard jpeg480x272.count <= maxStaticBgBytes else {
             throw ThemeError.invalidSize("静态壁纸 \(jpeg480x272.count / 1024) KiB 超过 64 KiB 单帧上限")
+        }
+        guard bootFrames.count <= maxBootFrames else {
+            throw ThemeError.invalidSize("开机动画帧数 \(bootFrames.count) 超过 \(maxBootFrames) 帧上限")
+        }
+        for (i, frame) in bootFrames.enumerated() {
+            guard frame.count >= 4 && frame.count <= maxAnimFrameBytes else {
+                throw ThemeError.invalidSize("开机动画第 \(i + 1) 帧超过 28 KiB 上限")
+            }
         }
         var payload = Data()
         // Widget 0: bottom card (BOX)
@@ -198,17 +252,21 @@ enum CustomThemeEngine {
         payload.append(contentsOf: [1, 3, 4, 5]); appendLE(&payload, Int16(20)); appendLE(&payload, Int16(1))
         payload.append(contentsOf: [2, 6, 1, 5]); appendLE(&payload, Int16(1)); appendLE(&payload, Int16(3))
 
+        let hasBoot = !bootFrames.isEmpty
+        let flags: UInt16 = (keepSafetyBar ? 1 : 0) | 2 | (hasBoot ? flagCustomBoot : 0)
+        let reserved0: UInt8 = hasBoot ? ((bootFps.rawValue << 6) | UInt8(bootFrames.count)) : 0
+
         var hdr = Data()
         appendLE(&hdr, themeMagic)
         appendLE(&hdr, themeVersion)
-        appendLE(&hdr, UInt16((keepSafetyBar ? 1 : 0) | 2))
+        appendLE(&hdr, flags)
         appendLE(&hdr, themeId)
         appendLE(&hdr, crc32(payload))
         hdr.append(contentsOf: [1, 12]) // TBG_STATIC_FULL, 12 FPS
         appendLE(&hdr, UInt16(1))
         appendLE(&hdr, Int16(0)); appendLE(&hdr, Int16(0)); appendLE(&hdr, UInt16(480)); appendLE(&hdr, UInt16(272))
         appendLE(&hdr, UInt32(0x0B0F1A))
-        hdr.append(contentsOf: [3, 2, 7, 0])
+        hdr.append(contentsOf: [3, 2, 7, reserved0])
         for c: UInt32 in [0x00E5FF, 0xFF3D5A, 0xFFB300, 0x00E676, 0xFFFFFF, 0x141B29, 0x7C4DFF] {
             appendLE(&hdr, c)
         }
@@ -217,11 +275,76 @@ enum CustomThemeEngine {
         if padded.count < romfsOffset {
             padded.append(Data(count: romfsOffset - padded.count))
         }
-        let out = padded + buildRomfs(files: ["bg/000.jpg": jpeg480x272])
+        var romFiles: [String: Data] = ["bg/000.jpg": jpeg480x272]
+        for (i, frame) in bootFrames.enumerated() {
+            romFiles[String(format: "boot/%03d.jpg", i)] = frame
+        }
+        let out = padded + buildRomfs(files: romFiles)
         guard out.count <= maxPkgBytes else {
-            throw ThemeError.invalidSize("active.rfs 超过 2.0 MiB 车机硬上限")
+            throw ThemeError.invalidSize("active.rfs (\(out.count / 1024) KiB) 超过 2.0 MiB 车机硬上限，请缩短开机动画或降低帧率")
         }
         return out
+    }
+
+    /// Extract up to `maxFrames` 480x272 JPEG frames (each <= 28 KiB, total <= 1.7 MiB) from a video URL.
+    static func prepareBootAnimationFrames(
+        fromVideoURL url: URL,
+        maxFrames: Int = 45,
+        fps: BootAnimFps = .fps15
+    ) throws -> [Data] {
+        let clampedMax = min(max(1, maxFrames), maxBootFrames)
+        let asset = AVURLAsset(url: url)
+        let durSec = CMTimeGetSeconds(asset.duration)
+        guard durSec.isFinite && durSec > 0.05 else {
+            throw ThemeError.invalidArchive("无法读取视频时长或视频过短")
+        }
+        let targetDur = min(durSec, Double(clampedMax) / Double(fps.hz))
+        let count = max(1, min(clampedMax, Int((targetDur * Double(fps.hz)).rounded(.down))))
+        let maxTotalBytes = 1750 * 1024
+        let perFrameBudget = min(maxAnimFrameBytes, maxTotalBytes / count)
+
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: Int32(fps.hz * 2))
+        gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: Int32(fps.hz * 2))
+        gen.maximumSize = CGSize(width: 480, height: 480)
+
+        let target = CGSize(width: 480, height: 272)
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1.0
+        fmt.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: target, format: fmt)
+
+        var frames: [Data] = []
+        frames.reserveCapacity(count)
+        for i in 0..<count {
+            let sec = Double(i) / Double(fps.hz)
+            let t = CMTime(seconds: sec, preferredTimescale: 600)
+            guard let cg = try? gen.copyCGImage(at: t, actualTime: nil) else { continue }
+            let src = UIImage(cgImage: cg)
+            let cropped = renderer.image { _ in
+                let scale = max(target.width / src.size.width, target.height / src.size.height)
+                let w = src.size.width * scale
+                let h = src.size.height * scale
+                src.draw(in: CGRect(x: (target.width - w) / 2, y: (target.height - h) / 2, width: w, height: h))
+            }
+            var q: CGFloat = 0.72
+            var chosen: Data?
+            while q >= 0.14 {
+                if let d = cropped.jpegData(compressionQuality: q), d.count <= perFrameBudget {
+                    chosen = d; break
+                }
+                q -= 0.08
+            }
+            if chosen == nil, let fb = cropped.jpegData(compressionQuality: 0.12), fb.count <= maxAnimFrameBytes {
+                chosen = fb
+            }
+            if let d = chosen { frames.append(d) }
+        }
+        guard !frames.isEmpty else {
+            throw ThemeError.invalidArchive("未能从视频提取有效帧，请换一段视频")
+        }
+        return frames
     }
 
     /// Center-crop and compress a UIImage into 480x272 JPEG <= 64 KiB.
@@ -251,7 +374,7 @@ enum CustomThemeEngine {
     }
 
     /// Minimal pure-Swift ZIP extractor (supports Stored=0 & Deflated=8) for universal .nbtheme archives.
-    static func extractFromNbtheme(_ zipData: Data) throws -> (name: String, rfs: Data, preview: Data?) {
+    static func extractFromNbtheme(_ zipData: Data, collect: ((String, Data) -> Void)? = nil) throws -> (name: String, rfs: Data, preview: Data?) {
         guard zipData.count <= maxNbthemeBytes else {
             throw ThemeError.invalidSize(".nbtheme 超过 4.0 MiB 跨端硬上限")
         }
@@ -275,6 +398,8 @@ enum CustomThemeEngine {
 
         let cdOffset = u32(eocd + 16)
         let cdCount = u16(eocd + 10)
+        guard cdCount <= 1024, cdOffset <= eocd else { throw ThemeError.invalidArchive("主题目录无效") }
+        var budget = 12 * 1024 * 1024
         var pos = cdOffset
         var themeName = "Custom Theme"
         var rfsData: Data?
@@ -297,7 +422,7 @@ enum CustomThemeEngine {
             let entryName = String(bytes: bytes[(pos + 46)..<(pos + 46 + nameLen)], encoding: .utf8) ?? ""
             pos += 46 + nameLen + extraLen + commentLen
 
-            guard entryName == "manifest.json" || entryName == "compiled/active.rfs" ||
+            guard collect != nil || entryName == "manifest.json" || entryName == "compiled/active.rfs" ||
                   entryName == "preview.jpg" || entryName == "bg/000.jpg" else { continue }
             guard seen.insert(entryName).inserted, lfhOff + 30 <= cdOffset,
                   u32(lfhOff) == 0x04034b50, u16(lfhOff + 8) == method else {
@@ -311,6 +436,11 @@ enum CustomThemeEngine {
                 throw ThemeError.invalidArchive("主题条目偏移或名称错误")
             }
 
+            guard uncompSize <= budget, !entryName.isEmpty, !entryName.hasPrefix("/"),
+                  !entryName.contains("\\"), !entryName.split(separator: "/").contains("..") else {
+                throw ThemeError.invalidArchive("资源路径或解压大小异常")
+            }
+            budget -= uncompSize
             let payload: Data
             if method == 0 {
                 payload = Data(bytes[dataStart..<(dataStart + compSize)])
@@ -336,12 +466,13 @@ enum CustomThemeEngine {
                     payload = dst
                 }
             } else {
-                continue
+                throw ThemeError.invalidArchive("不支持的压缩格式")
             }
 
             guard payload.count == uncompSize, crc32(payload) == expectedCRC else {
                 throw ThemeError.invalidArchive("主题条目校验失败 \(entryName)")
             }
+            collect?(entryName, payload)
             if entryName == "manifest.json" {
                 guard let obj = try JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
                     throw ThemeError.invalidArchive("主题清单格式错误")
@@ -354,11 +485,12 @@ enum CustomThemeEngine {
                 }
             } else if entryName == "compiled/active.rfs" {
                 rfsData = payload
-            } else if previewData == nil {
+            } else if entryName == "preview.jpg" || (entryName == "bg/000.jpg" && previewData == nil) {
                 previewData = payload
             }
         }
 
+        guard pos <= eocd, collect == nil || seen.count == cdCount else { throw ThemeError.invalidArchive("主题目录不完整") }
         guard let finalRfs = rfsData else {
             throw ThemeError.invalidArchive("该 .nbtheme 不包含 compiled/active.rfs")
         }
@@ -384,20 +516,25 @@ enum CustomThemeEngine {
         return (themeName, finalRfs, previewData)
     }
 
-    /// Pack Stored-mode standard ZIP `.nbtheme` (100% readable by Windows Studio & Android).
+    /// Pack Stored-mode standard ZIP `.nbtheme` (100% readable by Windows Studio, Android & legacy apps).
     static func packNbtheme(name: String, jpeg480x272: Data, rfs: Data) throws -> Data {
         guard rfs.count <= maxPkgBytes else { throw ThemeError.invalidSize("active.rfs 超过 2.0 MiB") }
-        let manifestObj: [String: Any] = [
+        let bootInfo = inspectBootAnimation(in: rfs)
+        var manifestObj: [String: Any] = [
             "schema_version": 1, "name": name, "author": "Ninebot_4.3_iOS",
             "target_screen": "480x272", "rfs_size_bytes": rfs.count,
             "rfs_crc32": String(format: "0x%08X", crc32(rfs))
         ]
-        let themeObj: [String: Any] = [
+        var themeObj: [String: Any] = [
             "theme_id": 3001, "keep_stock_safety_bar": true, "shift_pause_anim": true,
             "background": ["mode": "static_full", "fps": 12, "frame_count": 1, "color": "#0B0F1A"],
             "palette": ["#00E5FF", "#FF3D5A", "#FFB300", "#00E676", "#FFFFFF", "#141B29", "#7C4DFF"]
         ]
-        let entries: [(String, Data)] = [
+        if bootInfo.frames > 0 {
+            manifestObj["has_boot_animation"] = true
+            themeObj["boot_animation"] = ["frame_count": bootInfo.frames, "fps": bootInfo.fps]
+        }
+        var entries: [(String, Data)] = [
             ("manifest.json", (try? JSONSerialization.data(withJSONObject: manifestObj, options: [.prettyPrinted])) ?? Data()),
             ("theme.json", (try? JSONSerialization.data(withJSONObject: themeObj, options: [.prettyPrinted])) ?? Data()),
             ("preview.jpg", jpeg480x272),
@@ -405,6 +542,94 @@ enum CustomThemeEngine {
             ("compiled/active.rfs", rfs)
         ]
 
+        if bootInfo.frames > 0 {
+            let files = try romFiles(rfs)
+            entries += files.filter { $0.key.hasPrefix("boot/") }.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        }
+        return try zipEntries(entries)
+    }
+
+    // Read the compiled image, never the preview. Reject unsupported layouts atomically.
+    static func romFiles(_ rfs: Data) throws -> [String: Data] {
+        let bad = ThemeError.invalidArchive("资源目录无法安全编辑，已保留原主题")
+        guard rfs.count >= romfsOffset + 32, rfs.count <= maxPkgBytes else { throw bad }
+        let rom = Data(rfs.dropFirst(romfsOffset))
+        func word(_ off: Int) -> Int { Int(u32LE(rom, off).byteSwapped) }
+        guard word(8) == rom.count else { throw bad }
+        var visited = Set<Int>(), names = Set<String>()
+        var assets: [String: Data] = [:]
+        var remaining = maxPkgBytes
+        func walk(_ first: Int, _ prefix: String, _ depth: Int) throws {
+            var off = first
+            while off != 0 {
+                guard depth <= 4, off >= 32, off % 16 == 0, off + 32 <= rom.count,
+                      visited.count < 1024, visited.insert(off).inserted,
+                      let end = rom[(off+16)..<min(off+48,rom.count)].firstIndex(of: 0),
+                      let name = String(data: rom[(off+16)..<end], encoding: .utf8),
+                      !name.isEmpty, name != ".", name != "..", !name.contains("/"),
+                      !name.contains("\\"), names.insert(prefix+name).inserted else { throw bad }
+                let next = word(off), start = align16(end+1), size = word(off+8)
+                switch next & 7 {
+                case 1:
+                    try walk(word(off+4), prefix+name+"/", depth+1)
+                case 2:
+                    guard size <= remaining, start+size <= rom.count else { throw bad }
+                    assets[prefix+name] = rom.subdata(in: start..<(start+size))
+                    remaining -= size
+                default: throw bad
+                }
+                off = next & ~15
+            }
+        }
+        guard let end = rom[16..<min(rom.count,48)].firstIndex(of: 0) else { throw bad }
+        try walk(align16(end+1), "", 0)
+        return assets
+    }
+
+    static func editingBoot(_ original: Data, frames: [Data], fps: BootAnimFps) throws -> (Data, Data) {
+        var source: [String: Data] = [:]
+        let parsed = try extractFromNbtheme(original) { source[$0] = $1 }
+        var files = try romFiles(parsed.rfs).filter { !$0.key.hasPrefix("boot/") }
+        source = source.filter { !$0.key.hasPrefix("boot/") }
+        guard frames.count <= maxBootFrames else { throw ThemeError.invalidSize("开机帧过多") }
+        for (index, frame) in frames.enumerated() {
+            guard frame.count >= 4, frame.count <= maxAnimFrameBytes else { throw ThemeError.invalidSize("开机帧大小无效") }
+            let path = String(format: "boot/%03d.jpg", index)
+            files[path] = frame
+            source[path] = frame
+        }
+        var result = Data(parsed.rfs.prefix(romfsOffset))
+        result[6] = (result[6] & 0xfb) | (frames.isEmpty ? 0 : 4)
+        result[35] = frames.isEmpty ? 0 : (fps.rawValue << 6) | UInt8(frames.count)
+        result.append(buildRomfs(files: files))
+        guard result.count <= maxPkgBytes, try romFiles(result) == files else {
+            throw ThemeError.invalidSize("资源超过上限或回读不一致，已保留原主题")
+        }
+        source["compiled/active.rfs"] = result
+        for key in ["manifest.json","theme.json"] {
+            guard let data = source[key] else { continue }
+            guard var doc = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw ThemeError.invalidArchive("主题描述格式错误")
+            }
+            if key == "manifest.json" {
+                doc["has_boot_animation"] = !frames.isEmpty
+                doc["rfs_size_bytes"] = result.count
+                doc["rfs_bytes"] = result.count
+                doc["rfs_crc32"] = String(format: "0x%08X", crc32(result))
+            } else if frames.isEmpty {
+                doc.removeValue(forKey: "boot_animation")
+            } else {
+                doc["boot_animation"] = ["fps": fps.hz, "frame_count": frames.count]
+            }
+            source[key] = try JSONSerialization.data(withJSONObject: doc)
+        }
+        let zip = try zipEntries(source.sorted { $0.key < $1.key }.map { ($0.key,$0.value) })
+        guard try extractFromNbtheme(zip).rfs == result else { throw ThemeError.invalidArchive("主题回读失败") }
+        return (result,zip)
+    }
+
+    private static func zipEntries(_ entries: [(String,Data)]) throws -> Data {
+        guard entries.count <= 1024 else { throw ThemeError.invalidSize("资源条目过多") }
         var out = Data()
         var cd = Data()
         for (fname, data) in entries {

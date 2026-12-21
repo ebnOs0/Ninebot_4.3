@@ -31,6 +31,11 @@ MAX_BIN_BYTES = 4096
 MAX_WIDGETS = 48
 MAX_RULES = 96
 MAX_BG_FRAMES = 120
+MAX_BOOT_FRAMES = 60
+THFLAG_CUSTOM_BOOT = 0x04
+BOOT_FPS_TIERS = (15, 20, 24, 30)
+VE_REUSE_MAX_FRAMES = 60
+VE_REUSE_MAX_PX = 196608
 MAX_PKG_BYTES = 2 * 1024 * 1024
 MAX_NBTHEME_BYTES = 4 * 1024 * 1024
 MAX_STATIC_BG_BYTES = 64 * 1024
@@ -47,11 +52,12 @@ PROP_NAMES = {
     "lamp_pos": 11, "lamp_low": 12, "lamp_high": 13, "lamp_fog": 14,
     "cruise": 15, "park": 16, "charging": 17, "tcs": 18, "fault_mask": 19,
     "wifi": 20, "bt": 21, "cp_state": 22, "radar_l": 23, "radar_r": 24,
-    "shift_hold": 25,
+    "shift_hold": 25, "voltage_dv": 26, "trip_km10": 27, "trip_min": 28,
+    "nav_dir": 29, "music_on": 30,
 }
 BOOL_PROPS = {
     "regen", "turn_l", "turn_r", "lamp_pos", "lamp_low", "lamp_high",
-    "lamp_fog", "cruise", "park", "charging", "wifi", "bt", "shift_hold",
+    "lamp_fog", "cruise", "park", "charging", "wifi", "bt", "shift_hold", "music_on",
 }
 BOOL_PROP_IDS = {PROP_NAMES[p] for p in BOOL_PROPS}
 BG_MODES = {"solid": 0, "static_full": 1, "anim_full": 2, "anim_roi": 3}
@@ -130,7 +136,7 @@ def validate_theme_bin(blob: bytes, rep: Report, label: str = "theme.bin") -> di
     magic, ver, flags, theme_id, crc = fields[:5]
     bg_mode, bg_fps, bg_frames = fields[5], fields[6], fields[7]
     roi_x, roi_y, roi_w, roi_h = fields[8], fields[9], fields[10], fields[11]
-    wcnt, rcnt, pcnt = fields[13], fields[14], fields[15]
+    wcnt, rcnt, pcnt, reserved0 = fields[13], fields[14], fields[15], fields[16]
 
     if magic != N3_THEME_MAGIC:
         rep.err(f"{label}: bad magic 0x{magic:08X} (expected 0x{N3_THEME_MAGIC:08X} 'N3TH')")
@@ -145,14 +151,23 @@ def validate_theme_bin(blob: bytes, rep: Report, label: str = "theme.bin") -> di
         rep.err(f"{label}: palette_count {pcnt} > 7")
     if bg_mode > 3:
         rep.err(f"{label}: invalid bg_mode {bg_mode}")
-    if not (1 <= bg_fps <= 24):
-        rep.err(f"{label}: bg_fps {bg_fps} out of range 1..24")
+    if not (1 <= bg_fps <= 60):
+        rep.err(f"{label}: bg_fps {bg_fps} out of range 1..60")
     if bg_frames > MAX_BG_FRAMES:
         rep.err(f"{label}: bg_frame_count {bg_frames} > {MAX_BG_FRAMES}")
     if bg_mode in (2, 3) and bg_frames == 0:
         rep.err(f"{label}: animated bg_mode={bg_mode} requires bg_frame_count >= 1")
     if bg_mode == 3 and (roi_w == 0 or roi_h == 0 or roi_x + roi_w > 480 or roi_y + roi_h > 272):
         rep.warn(f"{label}: ROI ({roi_x},{roi_y},{roi_w},{roi_h}) extends outside 480x272")
+    if bg_mode == 3 and bg_frames > 0:
+        if (roi_w % 16 == 0) and (roi_h % 16 == 0) and bg_frames <= VE_REUSE_MAX_FRAMES and (roi_w * roi_h * bg_frames <= VE_REUSE_MAX_PX):
+            rep.note(f"{label}: VE Zero-Decode ROI reuse ENABLED ({roi_w}x{roi_h}x{bg_frames}={roi_w*roi_h*bg_frames:,} px <= {VE_REUSE_MAX_PX:,})")
+        elif bg_fps >= 30:
+            rep.warn(f"{label}: {bg_fps} FPS ROI exceeds VE reuse pool ({roi_w}x{roi_h}x{bg_frames}); align w/h to 16px & <= {VE_REUSE_MAX_PX:,} px for zero-decode 60 FPS")
+    boot_frames = (reserved0 & 0x3F) if (flags & THFLAG_CUSTOM_BOOT) else 0
+    boot_fps = BOOT_FPS_TIERS[(reserved0 >> 6) & 3] if boot_frames else 0
+    if (flags & THFLAG_CUSTOM_BOOT) and not (1 <= boot_frames <= MAX_BOOT_FRAMES):
+        rep.err(f"{label}: THFLAG_CUSTOM_BOOT set with invalid boot frame count {boot_frames} (must be 1..{MAX_BOOT_FRAMES})")
 
     payload_len = wcnt * 24 + rcnt * 8
     if 64 + payload_len > len(blob) or 64 + payload_len > MAX_BIN_BYTES:
@@ -171,7 +186,7 @@ def validate_theme_bin(blob: bytes, rep: Report, label: str = "theme.bin") -> di
         widgets.append((wt, pid, wf, abase, acnt))
         if wt > 4:
             rep.err(f"{label}: widget[{i}] invalid type {wt}")
-        if pid >= 26:
+        if pid >= 31:
             rep.err(f"{label}: widget[{i}] invalid prop_id {pid}")
         if cidx != 0xFF and cidx >= 7:
             rep.err(f"{label}: widget[{i}] invalid color_idx {cidx} (must be 0..6 or 0xFF)")
@@ -181,13 +196,15 @@ def validate_theme_bin(blob: bytes, rep: Report, label: str = "theme.bin") -> di
             rep.err(f"{label}: widget[{i}] frame_gauge asset_count must be >= 1")
         if wt == 0 and pid in BOOL_PROP_IDS and (wf & 0x01):
             rep.warn(f"{label}: widget[{i}] boolean lamp (prop={pid}) has VISIBLE_INIT=1; set visible=false to hide when OFF")
+        if wt == 0 and bg_mode in (2, 3) and w >= 400 and h >= 200:
+            rep.warn(f"{label}: widget[{i}] large {w}x{h} PNG overlay over animated bg forces full-screen LVGL CPU alpha-blend; bake vignette/mask into bg/*.jpg for 60 FPS")
 
     for i in range(rcnt):
         off = wcnt * 24 + i * 8
         widx, pid, op, act, thr, param = struct.unpack_from(RULE_FMT, payload, off)
         if widx >= wcnt:
             rep.err(f"{label}: rule[{i}] widget_idx {widx} >= widget_count {wcnt}")
-        if pid >= 26:
+        if pid >= 31:
             rep.err(f"{label}: rule[{i}] invalid prop_id {pid}")
         if op > 7:
             rep.err(f"{label}: rule[{i}] invalid op {op}")
@@ -200,9 +217,9 @@ def validate_theme_bin(blob: bytes, rep: Report, label: str = "theme.bin") -> di
 
     rep.note(
         f"{label}: id=0x{theme_id:08X} bg_mode={bg_mode} fps={bg_fps} frames={bg_frames} "
-        f"widgets={wcnt} rules={rcnt} crc=0x{crc:08X}"
+        f"boot={boot_frames}@{boot_fps}fps widgets={wcnt} rules={rcnt} crc=0x{crc:08X}"
     )
-    return {"bg_mode": bg_mode, "bg_frames": bg_frames, "widgets": widgets, "wcnt": wcnt, "rcnt": rcnt}
+    return {"bg_mode": bg_mode, "bg_frames": bg_frames, "boot_frames": boot_frames, "boot_fps": boot_fps, "widgets": widgets, "wcnt": wcnt, "rcnt": rcnt}
 
 
 def validate_active_rfs(data: bytes, rep: Report, label: str = "active.rfs") -> None:
@@ -235,13 +252,34 @@ def validate_theme_json(obj: dict[str, Any], rep: Report, label: str = "theme.js
     if mode not in BG_MODES:
         rep.err(f"{label}: invalid background.mode '{mode}'")
     fps = int(bg.get("fps", 12))
-    if not (1 <= fps <= 24):
-        rep.err(f"{label}: background.fps {fps} out of range 1..24")
+    if not (1 <= fps <= 60):
+        rep.err(f"{label}: background.fps {fps} out of range 1..60")
     fcnt = int(bg.get("frame_count", 0))
     if fcnt > MAX_BG_FRAMES:
         rep.err(f"{label}: background.frame_count {fcnt} > {MAX_BG_FRAMES}")
     if mode in ("anim_full", "anim_roi") and fcnt == 0:
         rep.err(f"{label}: mode '{mode}' requires frame_count >= 1")
+    if mode == "anim_roi" and fcnt > 0:
+        roi = bg.get("roi", [0, 0, 480, 272])
+        if isinstance(roi, list) and len(roi) == 4:
+            rx, ry, rw, rh = [int(v) for v in roi]
+            if rw <= 0 or rh <= 0 or rx + rw > 480 or ry + rh > 272:
+                rep.warn(f"{label}: ROI ({rx},{ry},{rw},{rh}) extends outside 480x272")
+            if rw > 0 and rh > 0 and (rw % 16 == 0) and (rh % 16 == 0) and fcnt <= VE_REUSE_MAX_FRAMES and (rw * rh * fcnt <= VE_REUSE_MAX_PX):
+                rep.note(f"{label}: VE Zero-Decode ROI reuse ENABLED ({rw}x{rh}x{fcnt}={rw*rh*fcnt:,} px <= {VE_REUSE_MAX_PX:,})")
+            elif fps >= 30:
+                rep.warn(f"{label}: {fps} FPS ROI exceeds VE reuse pool ({rw}x{rh}x{fcnt}); align w/h to 16px & <= {VE_REUSE_MAX_PX:,} px for zero-decode 60 FPS")
+
+    boot_cfg = obj.get("boot_animation")
+    if isinstance(boot_cfg, dict) and int(boot_cfg.get("frame_count", 0)) > 0:
+        bf = int(boot_cfg["frame_count"])
+        bfps = int(boot_cfg.get("fps", 20))
+        if not (1 <= bf <= MAX_BOOT_FRAMES):
+            rep.err(f"{label}: boot_animation.frame_count {bf} out of range 1..{MAX_BOOT_FRAMES}")
+        if bfps not in BOOT_FPS_TIERS:
+            rep.err(f"{label}: boot_animation.fps {bfps} must be one of {list(BOOT_FPS_TIERS)}")
+        else:
+            rep.note(f"{label}: custom boot animation {bf} frames @ {bfps} FPS")
 
     widgets = obj.get("widgets", [])
     rules = obj.get("rules", [])
@@ -308,6 +346,7 @@ def validate_nbtheme_bytes(raw: bytes, rep: Report, label: str = "package.nbthem
                 rep.err(f"{label}: invalid theme.json: {exc}")
 
         bg_entries = sorted(n for n in names if n.startswith("bg/") and not n.endswith("/"))
+        boot_entries = sorted(n for n in names if n.startswith("boot/") and not n.endswith("/"))
         asset_entries = sorted(n for n in names if (n.startswith("assets/") or n.startswith("a/")) and not n.endswith("/"))
         is_multi_bg = sum(1 for n in bg_entries if Path(n).name != "base.jpg") > 1
 
@@ -322,6 +361,16 @@ def validate_nbtheme_bytes(raw: bytes, rep: Report, label: str = "package.nbthem
                 elif _is_progressive_jpeg(b):
                     rep.warn(f"{label}: {n} is progressive JPEG; use baseline JPEG for faster LVGL decode")
 
+        for n in boot_entries:
+            b = zf.read(n)
+            if len(b) > MAX_ANIM_FRAME_BYTES:
+                rep.err(f"{label}: {n} is {len(b):,} B > boot frame cap {MAX_ANIM_FRAME_BYTES:,} B")
+            if n.lower().endswith((".jpg", ".jpeg")):
+                if not _is_jpeg(b):
+                    rep.err(f"{label}: {n} is not a valid JPEG")
+                elif _is_progressive_jpeg(b):
+                    rep.err(f"{label}: {n} is progressive JPEG; firmware boot_jpeg_ok() requires baseline SOF0")
+
         for n in asset_entries:
             b = zf.read(n)
             if len(b) > MAX_ICON_BYTES:
@@ -335,6 +384,12 @@ def validate_nbtheme_bytes(raw: bytes, rep: Report, label: str = "package.nbthem
                 rep.err(f"{label}: mode=static_full requires bg/000.jpg")
             if mode == "anim_roi" and "bg/base.jpg" not in names:
                 rep.err(f"{label}: mode=anim_roi requires bg/base.jpg")
+        if theme_obj and isinstance(theme_obj.get("boot_animation"), dict):
+            bf = int(theme_obj["boot_animation"].get("frame_count", 0))
+            if bf > 0:
+                missing_boot = [f"boot/{i:03d}.jpg" for i in range(bf) if f"boot/{i:03d}.jpg" not in names]
+                if missing_boot:
+                    rep.err(f"{label}: boot_animation expects {bf} frames but missing {missing_boot[:3]}")
 
         if "compiled/active.rfs" in names:
             validate_active_rfs(zf.read("compiled/active.rfs"), rep, f"{label}:compiled/active.rfs")
@@ -361,7 +416,15 @@ def _self_test() -> int:
     validate_theme_bin(bytes(bad), rep_bad, "corrupt.bin")
     assert not rep_bad.ok, "corrupt CRC should fail"
 
-    print("[PASS] validate_nbtheme self-test: valid=OK, corrupt_crc=REJECTED")
+    rep_os31 = Report()
+    hdr_os31 = struct.pack(
+        HDR_FMT, N3_THEME_MAGIC, N3_THEME_VERSION, 0x0F, 1002, crc,
+        3, 60, 32, 192, 104, 96, 64, 0x07090D, 1, 1, 0, (1 << 6) | 30, 0, 0, 0, 0, 0, 0, 0,
+    )
+    validate_theme_bin(hdr_os31 + payload, rep_os31, "os31_60fps.bin")
+    assert rep_os31.ok and any("VE Zero-Decode ROI reuse ENABLED" in x for x in rep_os31.info), f"unexpected: {rep_os31.errors} {rep_os31.info}"
+
+    print("[PASS] validate_nbtheme self-test: valid=OK, os31_60fps_ve_reuse=OK, corrupt_crc=REJECTED")
     return 0
 
 

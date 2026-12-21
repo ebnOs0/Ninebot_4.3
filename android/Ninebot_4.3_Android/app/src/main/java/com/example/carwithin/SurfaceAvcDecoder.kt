@@ -68,6 +68,8 @@ internal class SurfaceAvcDecoder(private val callbackHandler: Handler) {
         drain(decoder)
     }
 
+    fun drainPending() { codec?.let { drain(it) } }
+
     private fun drain(decoder: MediaCodec) {
         val info = MediaCodec.BufferInfo()
         while (true) {

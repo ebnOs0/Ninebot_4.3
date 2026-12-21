@@ -9,14 +9,14 @@ internal object Asuka {
     private data class Request(val target:Int,val fps:Int,val nonce:Int,val expiry:Long,val image:ByteArray,
         var start:Long=-1,var count:Int=0,var owner:Any?=null)
     private var request:Request?=null
-    private val labels=arrayOf("","默认 16 FPS","默认 30 FPS")
+    private val labels=arrayOf("","固件默认","固件默认")
     private var sample:ByteArray?=null
     private var received=0L
     private var projection:ByteArray?=null
     private var projectionReceived=0L
     private var session:Any?=null
     @Synchronized fun choose(target:Int,fps:Int) {
-        require(target in 1..2 && fps in if(target==1) listOf(12,16,20,24) else listOf(16,20,24,30))
+        require(target in 1..2 && fps in if(target==1) listOf(12,16,20,24,30,60) else listOf(16,20,24,30,60))
         val nonce=Random.nextInt(1,256)
         val word=(if(target==1) 0x4e330000 else 0x52330000) or (fps shl 8) or nonce
         val image=Bitmap.createBitmap(480,272,Bitmap.Config.ARGB_8888)

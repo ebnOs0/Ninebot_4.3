@@ -59,6 +59,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     var onVehicleAutoWake: (() -> Void)?
     var telemetryStore: NinebotTelemetryStore? = .shared
     private let telemetryPoller = NinebotTelemetryPoller()
+    private var voltageSource = N3VoltageSource()
     private var keyMonitorTimer: DispatchSourceTimer?
 
     var canBeginPairing: Bool {
@@ -226,10 +227,21 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         }
     }
 
-    private func logBLE(_ message: String) {
+    private static let logTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
-        let line = "\(formatter.string(from: Date())) \(message)"
+        return formatter
+    }()
+
+    private func isHighFrequencyTelemetryFrame(board: UInt8, command: UInt8) -> Bool {
+        guard authenticated, board != NinebotTftIdentityProtocol.boardTFT else { return false }
+        return command == NinebotTelemetryRegister.cmdRead
+            || command == NinebotTelemetryRegister.cmdReadACK
+            || command == NinebotTelemetryRegister.cmdInitiativeReport
+    }
+
+    private func logBLE(_ message: String) {
+        let line = "\(Self.logTimeFormatter.string(from: Date())) \(message)"
         debugLogs.append(line)
         if debugLogs.count > 80 { debugLogs.removeFirst(debugLogs.count - 80) }
         onLog?("九号 BLE：\(message)")
@@ -783,12 +795,18 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     }
 
     private func startTelemetryPolling() {
+        let sessionEpoch = epoch
+        voltageSource = N3VoltageSource()
         telemetryPoller.start { [weak self] board, index, length in
             Task { @MainActor [weak self] in
-                guard let self, self.authenticated, !self.disconnecting else { return }
+                guard let self, self.epoch == sessionEpoch, self.authenticated, !self.disconnecting else { return }
                 if index == NinebotTelemetryRegister.packVoltage.index {
                     guard self.purpose == .projection, self.wantsSession, self.phase == .active,
                           !self.endingAfterStopWrite, self.outgoing.isEmpty else { return }
+                    let query = self.voltageSource.next(ProcessInfo.processInfo.systemUptime)
+                    try? self.send(command: NinebotTelemetryRegister.cmdRead, destination: query.board,
+                                   index: query.index, payload: Data([length]))
+                    return
                 }
                 try? self.send(command: NinebotTelemetryRegister.cmdRead, destination: board,
                                index: index, payload: Data([length]))
@@ -822,10 +840,12 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     }
 
     private func handle(_ frame: VehicleBLEFrame) {
-        let dataDetail = frame.command == 0x71 && !frame.payload.isEmpty
-            ? " data=" + frame.payload.map { String(format: "%02X", Int($0)) }.joined()
-            : ""
-        logBLE("RX src=0x\(String(format: "%02X", Int(frame.src))) dst=0x\(String(format: "%02X", Int(frame.dst))) cmd=0x\(String(format: "%02X", Int(frame.command))) idx=0x\(String(format: "%02X", Int(frame.index))) len=\(frame.payload.count)\(dataDetail) phase=\(phase.rawValue)")
+        if !isHighFrequencyTelemetryFrame(board: frame.src, command: frame.command) {
+            let dataDetail = frame.command == 0x71 && !frame.payload.isEmpty
+                ? " data=" + frame.payload.map { String(format: "%02X", Int($0)) }.joined()
+                : ""
+            logBLE("RX src=0x\(String(format: "%02X", Int(frame.src))) dst=0x\(String(format: "%02X", Int(frame.dst))) cmd=0x\(String(format: "%02X", Int(frame.command))) idx=0x\(String(format: "%02X", Int(frame.index))) len=\(frame.payload.count)\(dataDetail) phase=\(phase.rawValue)")
+        }
         guard frame.dst == 0x3e, !disconnecting else { return }
         if frame.src == NinebotTftIdentityProtocol.boardTFT,
            frame.command == NinebotTftIdentityProtocol.cmdReadACK,
@@ -852,6 +872,14 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             return
         }
         if frame.command == NinebotTelemetryRegister.cmdReadACK || frame.command == NinebotTelemetryRegister.cmdInitiativeReport {
+            if authenticated, purpose == .projection, wantsSession, phase == .active,
+               !endingAfterStopWrite, frame.command == NinebotTelemetryRegister.cmdReadACK {
+                let now = ProcessInfo.processInfo.systemUptime
+                if let cv = voltageSource.accept(board: frame.src, index: frame.index, payload: frame.payload, now: now),
+                   frame.src != NinebotTelemetryRegister.boardDIS {
+                    telemetryStore?.acceptBMSVoltage(cv, now: now)
+                }
+            }
             NinebotBLEKeyMonitor.shared.ingestFrame(board: frame.src, command: frame.command, index: frame.index, payload: frame.payload)
             if frame.src == NinebotTelemetryRegister.boardDIS {
                 if authenticated && !disconnecting {
@@ -990,7 +1018,9 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         }
         let plain = try frame.encode()
         let wire = try crypto.encrypt(plain)
-        logBLE("TX dst=0x\(String(format: "%02X", Int(destination))) cmd=0x\(String(format: "%02X", Int(command))) idx=0x\(String(format: "%02X", Int(index))) payloadLen=\(payload.count) wireLen=\(wire.count) canWriteNR=\(peripheral.canSendWriteWithoutResponse)")
+        if !isHighFrequencyTelemetryFrame(board: destination, command: command) {
+            logBLE("TX dst=0x\(String(format: "%02X", Int(destination))) cmd=0x\(String(format: "%02X", Int(command))) idx=0x\(String(format: "%02X", Int(index))) payloadLen=\(payload.count) wireLen=\(wire.count) canWriteNR=\(peripheral.canSendWriteWithoutResponse)")
+        }
         guard outgoing.count < 16, queuedBytes + wire.count <= 4096 else {
             throw SessionError.message(CWL("蓝牙发送队列拥塞。"))
         }
@@ -1170,6 +1200,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         assembler.reset()
         crypto = V2Crypto()
         authenticated = false
+        voltageSource = N3VoltageSource()
         telemetryPoller.stop()
         telemetryStore?.clearVoltage()
         keyMonitorTimer?.cancel()
@@ -1336,6 +1367,10 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
                    item.state == .connected, canScan {
                     passiveWakePeripheral = nil
                     onVehicleAutoWake?()
+                    if purpose == nil && pendingProjection == nil {
+                        central.cancelPeripheralConnection(item)
+                        syncPassiveAutoWake(cooldownSeconds: 30)
+                    }
                 }
             }
         }
@@ -1425,6 +1460,10 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
                garage.selected?.id == item.identifier {
                 logBLE("检测到九号车辆上电靠近，自动后台拉起投屏")
                 onVehicleAutoWake?()
+                if purpose == nil && pendingProjection == nil {
+                    central.cancelPeripheralConnection(item)
+                    syncPassiveAutoWake(cooldownSeconds: 30)
+                }
                 return
             }
             central.cancelPeripheralConnection(item)

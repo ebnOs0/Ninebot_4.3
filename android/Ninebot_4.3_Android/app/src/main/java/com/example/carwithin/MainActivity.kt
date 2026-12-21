@@ -224,7 +224,13 @@ class MainActivity : ComponentActivity() {
         Scaffold(topBar={
             Box(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min=52.dp)) {
                 if(page!=home && !ota.busy) TextButton({page=home},Modifier.align(Alignment.CenterStart)) { Text("‹ 返回") }
-                Text(page,Modifier.align(Alignment.Center),fontWeight=FontWeight.Bold)
+                if(page==home) {
+                    Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically) {
+                        Text(page,fontWeight=FontWeight.Bold)
+                        Spacer(Modifier.width(10.dp))
+                        Text("开源免费",style=MaterialTheme.typography.labelMedium,color=UiColor(0xff30d158))
+                    }
+                } else Text(page,Modifier.align(Alignment.Center),fontWeight=FontWeight.Bold)
             }
         }) { padding ->
             androidx.compose.runtime.key(page) {
@@ -321,9 +327,9 @@ class MainActivity : ComponentActivity() {
             text={Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(when(target) {
                     3 -> "手机发送目标帧率，实际帧率取决于车联组件及网络。"
-                    else -> "仅停车操作。保持投屏或在 90 秒内启动投屏，仪表将短暂显示设置画面。退出投屏后查看，冷启动恢复默认。"+if(target==2)"星环需要 Asuka 3.3。" else ""
+                    else -> "仅停车操作。保持投屏或在 90 秒内启动投屏，仪表将短暂显示设置画面。退出投屏后查看，冷启动恢复默认。"+if(target==2)"星环 60 FPS 需要兼容固件。" else "内置壁纸最高 24 FPS，60 FPS 适用于兼容的动态主题。"
                 })
-                when(target) { 1->listOf(12,16,20,24);2->listOf(16,20,24,30);else->listOf(10,15,20,25,30,45,60) }.forEach { fps ->
+                when(target) { 1->listOf(12,16,20,24,30,60);2->listOf(16,20,24,30,60);else->listOf(10,15,20,25,30,45,60) }.forEach { fps ->
                     TextButton({
                         if(target==3) service.selectFps(fps)
                         else if((vehicle.speed ?: 0.0)>0) dialog="请停车后操作"

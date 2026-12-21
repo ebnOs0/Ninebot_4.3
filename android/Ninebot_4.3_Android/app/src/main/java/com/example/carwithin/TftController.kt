@@ -45,6 +45,8 @@ internal data class PackageInfo(val stock:Boolean,val size:Int,val count:Int,val
     val label get() = "${if(stock) "原厂 1945 OS" else "定制固件"} · $count 分区 · ${size} B · ${(size+127)/128} 包"
     companion object {
         private val simulatorHashes=setOf(
+            "f7e27df16b27995f511cd25e08bde2cac02ec71dc77cb804789ac64c3acf1262",
+            "30663196cd19485654b6db166a306ccf94ec234129595275132fa4d314481830",
             "0940a1be8731ddbeecb0cd53b742b5569aa9ee74213c3c5781cf3171cc8f6a04",
             "0a7359a5b25c634ae78f7cd502771f61e22ce420d115594944626d65a7319065",
             "1231f5686eb4c48e981ed144a7e5714960f2e6e3ce4d7c3f64fb830cb791cd06",

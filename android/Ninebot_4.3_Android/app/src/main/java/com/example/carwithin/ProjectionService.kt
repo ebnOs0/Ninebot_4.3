@@ -199,8 +199,12 @@ class ProjectionService : Service() {
         return true
     }
 
-    private fun connectCarLifeSource(host: LocalCarLifeHost?, retryStarterRestart: Boolean, delayMs: Long = 0L) {
-        val session = CarLifeSession(state.value.fps, host, retryStarterRestart)
+    private fun connectCarLifeSource(host: LocalCarLifeHost?, retryStarterRestart: Boolean, delayMs: Long = 0L, fallback: Boolean = false) {
+        val model = state.value.model
+        val target = if (model == InstrumentModel.NINEBOT_JPEG) instrumentCanvas(model.profile, displayArea(model)) else 848 to 480
+        val canvas = compatibleCanvas(target, state.value.fps, fallback)
+        val session = CarLifeSession(canvas.third, host, retryStarterRestart, canvas.first, canvas.second,
+            !fallback && model == InstrumentModel.NINEBOT_JPEG && (target != (848 to 480) || canvas.third > 30))
         source = session
         session.attach(previewSurface)
         if (output != null && !state.value.testPattern) session.enableInstrument(true)
@@ -298,6 +302,16 @@ class ProjectionService : Service() {
         var failed: String? = null
         session = InstrumentOutput(
             this, target, profile, if (testPattern) null else preview, displayArea(model),
+            voltage = if (!testPattern && needsVehicleNavigation && model == InstrumentModel.NINEBOT_JPEG) {
+                { now ->
+                    main.post {
+                        if (output === session && needsVehicleNavigation && vehicleNavigationReady &&
+                            !ota.flashing && !ota.themeBusy && route === target && target.target() == pairedVehicleTarget())
+                            vehicleBle.readPackVoltage()
+                    }
+                    vehicleBle.packVoltage.take(now)
+                }
+            } else null,
             onStatus = { status ->
                 main.post {
                     if (output === session) mutableState.update { it.copy(output = status) }
@@ -431,8 +445,10 @@ class ProjectionService : Service() {
         fps: Int,
         private val host: LocalCarLifeHost?,
         private val retryStarterRestart: Boolean,
+        requestedWidth: Int, requestedHeight: Int, private val canFallback: Boolean,
     ) : CarLifeLink.Callback, H264Decoder.Listener {
-        val link = CarLifeLink(this, InstrumentOutput.WIDTH, InstrumentOutput.HEIGHT, fps).apply {
+        val link = CarLifeLink(this, requestedWidth, requestedHeight, fps).apply {
+            if (host == LocalCarLifeHost.BAIDU_CARLIFE && (requestedWidth != 848 || requestedHeight != 480)) preferExactCanvas()
             host?.let { configureHost(it.protocolMinor, it.defersChannels, it.officialDeviceInfo) }
         }
         private val startedAt = SystemClock.elapsedRealtime()
@@ -445,8 +461,11 @@ class ProjectionService : Service() {
         private var lastReceived = 0L
         private var lastRendered = 0L
         private var lastRequested = 0L
-        private var width = InstrumentOutput.WIDTH
-        private var height = InstrumentOutput.HEIGHT
+        private var width = requestedWidth
+        private var height = requestedHeight
+        @Volatile private var waitingForBitmap = false
+        private var drainPending = false
+        @Volatile private var initSeen = false
         private var lastPts = 0L
         private var lastReport = 0L
         private var closed = false
@@ -458,11 +477,29 @@ class ProjectionService : Service() {
             record(message)
         }
 
+        override fun onCanvasRequested() = dispatch {
+            if (canFallback) main.postDelayed({
+                if (source === this && !initSeen && !hasPicture) retryCompatible()
+            }, 8000L)
+        }
+
         @Synchronized
         override fun onVideoInit(width: Int, height: Int, fps: Int) {
             if (width !in 16..3840 || height !in 16..2160) {
                 dispatch { finishSource(this, "收到不支持的 CarLife 画布 " + width + "×" + height) }
                 return
+            }
+            if (closed) return
+            if (!initSeen) {
+                initSeen = true
+                dispatch {
+                    for (ms in listOf(1200L, 3500L, 7000L)) main.postDelayed({
+                        if (source === this && !hasPicture) receiver.execute { requestFrame() }
+                    }, ms)
+                    if (canFallback) main.postDelayed({
+                        if (source === this && !hasPicture) retryCompatible()
+                    }, 10000L)
+                }
             }
             this.width = width
             this.height = height
@@ -484,12 +521,35 @@ class ProjectionService : Service() {
                     hasPicture = true
                     dispatch { record("CarLife 已接收首个完整关键帧") }
                 }
-                surfaceDecoder.feed(bytes, key, sps, pps, lastPts, width, height)
                 feedInstrument(bytes, key)
+                try {
+                    surfaceDecoder.feed(bytes, key, sps, pps, lastPts, width, height)
+                } catch (e: Exception) {
+                    surfaceDecoder.closeCodec()
+                    dispatch { record("手机预览解码失败，等待下一关键帧 · " + e.javaClass.simpleName) }
+                }
+                if (key && !drainPending) {
+                    drainPending = true
+                    // A static source may not send another access unit to drain the codec.
+                    main.postDelayed({ if (source === this) receiver.execute { drainStatic() } }, 100L)
+                }
                 report()
             } catch (error: Exception) {
                 dispatch { finishSource(this, "CarLife 视频格式异常 · " + error.message) }
             }
+        }
+
+        @Synchronized private fun drainStatic() {
+            drainPending = false
+            if (closed) return
+            instrumentDecoder?.drainPending()
+            runCatching { surfaceDecoder.drainPending() }.onFailure { surfaceDecoder.closeCodec() }
+        }
+
+        private fun retryCompatible() {
+            record("CarLife 首帧未到，回退 848×480，最高 30 FPS")
+            close()
+            connectCarLifeSource(host, false, delayMs = 850L, fallback = true)
         }
 
         override fun onClosed(reason: String) = dispatch {
@@ -499,6 +559,8 @@ class ProjectionService : Service() {
                 record("三星 CarLife 启动后重置连接，正在重连一次")
                 close()
                 connectCarLifeSource(host, retryStarterRestart = false, delayMs = 850L)
+            } else if (canFallback && !hasPicture && (initSeen || reason.contains("请求画布") || reason.startsWith("视频通道断开"))) {
+                retryCompatible()
             } else finishSource(this, reason)
         }
         override fun onDecoderReady(width: Int, height: Int) = Unit
@@ -507,7 +569,13 @@ class ProjectionService : Service() {
             record(message)
         }
 
-        override fun onBitmap(bitmap: Bitmap) = preview.update(bitmap)
+        override fun onBitmap(bitmap: Bitmap) {
+            preview.update(bitmap)
+            if (waitingForBitmap) {
+                waitingForBitmap = false
+                dispatch { record("仪表转码已收到首张画面") }
+            }
+        }
         override fun onFrameRendered(totalFrames: Long, luminance: Int) = Unit
 
         @Synchronized
@@ -525,7 +593,15 @@ class ProjectionService : Service() {
             instrumentDecoder = if (enabled) H264Decoder(this) else null
             instrumentWaitingForKey = enabled
             preview.clear()
-            if (enabled) receiver.execute { requestFrame() }
+            waitingForBitmap = enabled
+            if (enabled) {
+                val decoder = instrumentDecoder
+                receiver.execute { requestFrame() }
+                for (ms in listOf(1500L, 4000L, 8000L)) main.postDelayed({
+                    if (source === this && decoder === instrumentDecoder && waitingForBitmap)
+                        receiver.execute { requestFrame() }
+                }, ms)
+            }
         }
 
         private fun feedInstrument(bytes: ByteArray, key: Boolean) {

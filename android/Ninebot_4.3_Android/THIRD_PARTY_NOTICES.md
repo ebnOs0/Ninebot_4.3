@@ -5,3 +5,5 @@
 - [Ninebot Pro](https://github.com/xmz28/ninebot_pro) 是本项目维护者的仪表输出实现来源。CarWithin 使用其中的 P2P 设备核验、五寸和七寸封包、九号 JPEG、台铃及极核传输、视频编码和相关测试。迁移基线为本地 0cf3a6e 加工作区适配，以本项目实际收录源码为准。
 - AndroidX、Compose 和 Material Icons 由 Gradle 声明并按各自的 Apache-2.0 许可分发。
 - 九号 BLE 广播、车辆配对与导航协议移植自本仓库 iOS 的车辆连接实现和协议测试，参见 [PR #80](https://github.com/xmz28/CarWithin/pull/80)。iOS 版车辆连接实现源自 [NineCast Link for iOS](https://github.com/Margele/NineCast-iOS/tree/c0696d3d1aad2de2d7657a238b5c7fb915f01658)。
+
+- [CarWithin AdaptiveCanvas](https://github.com/xmz28/CarWithin/blob/8e8540a7aec043471036dbe278b2f613f44f833e/android/app/src/main/java/com/example/carwithin/AdaptiveCanvas.kt) 的画布计算和会话回退策略，按 AGPL-3.0 适配。

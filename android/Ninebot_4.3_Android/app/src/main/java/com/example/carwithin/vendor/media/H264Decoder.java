@@ -176,6 +176,12 @@ public final class H264Decoder {
         codec.queueInputBuffer(index, 0, len, ptsUs, 0);
     }
 
+    public void drainPending() {
+        if (!started || released) return;
+        try { drain(); }
+        catch (RuntimeException e) { listener.onDecoderError("解码输出异常：" + e); release(); }
+    }
+
     private void drain() {
         while (true) {
             int out = codec.dequeueOutputBuffer(bufferInfo, 0);

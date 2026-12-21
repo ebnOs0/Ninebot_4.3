@@ -3,6 +3,16 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class FramePacingTest {
+    @Test public void allCarLifeRatesAndLateFrame() {
+        for(int fps:new int[]{10,15,20,25,30,45,60}) {
+            long due=0;
+            for(int i=0;i<fps;i++) due=FramePacing.nextJpegNs(due+3_000_000,due,fps);
+            assertTrue(Math.abs(due-1_000_000_000L)<fps);
+            assertTrue(FramePacing.nextDeadline(100,100,fps)>100);
+            assertTrue(FramePacing.nextJpegNs(500_000_000L,0,fps)>500_000_000L);
+        }
+    }
+    @Test(expected=IllegalArgumentException.class) public void reject61() {FramePacing.intervalMs(61);}
     @Test public void cadenceFollowsConfiguredFps() {
         assertEquals(33,FramePacing.intervalMs(30));assertEquals(50,FramePacing.intervalMs(20));
         assertEquals(100,FramePacing.intervalMs(10));assertEquals(200,FramePacing.intervalMs(5));

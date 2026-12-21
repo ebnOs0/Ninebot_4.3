@@ -1,15 +1,15 @@
-# Ninebot N3 `.nbtheme` / `theme.bin` / `active.rfs` Format Specification
+# Ninebot N3 `.nbtheme` / `theme.bin` / `active.rfs` Format Specification (OS3 V20 / OS3.1)
 
-Source of truth: `references/theme_format.h` and `scripts/theme_compiler.py`.
+Source of truth: `references/theme_format.h`, `references/hw-render-guide.md`, and `scripts/theme_compiler.py`.
 
 ## 1. File Layout of `/data/themes/active.rfs`
 
 | Offset | Size | Content |
 | --- | --- | --- |
 | `0x0000 .. 0x0FFF` | `4,096 B` | `theme.bin` (`ThemeHeader` + `ThemeWidgetDesc[]` + `ThemeRuleDesc[]`, zero-padded to 4096 B) |
-| `0x1000 .. EOF` | variable | Standard big-endian `-rom1fs-` image mounted read-only to LVGL drive `U:` |
+| `0x1000 .. EOF` | variable | Standard big-endian `-rom1fs-` image mounted read-only to LVGL drive `U:` (`bg/`, `a/`, optional `boot/`) |
 
-Hard cap: `active.rfs <= 2,097,152 B` (2.0 MiB). Recommended: `<= 1.2 MiB`.
+Hard cap: `active.rfs <= 2,097,152 B` (2.0 MiB). Recommended: `<= 1.4 MiB`.
 
 ## 2. `theme.bin` Binary Structures (Packed Little-Endian)
 
@@ -18,22 +18,22 @@ Hard cap: `active.rfs <= 2,097,152 B` (2.0 MiB). Recommended: `<= 1.2 MiB`.
 | Offset | Type | Field | Constraints |
 | --- | --- | --- | --- |
 | `0x00` | `uint32` | `magic` | `0x4854334E` (`"N3TH"`) |
-| `0x04` | `uint16` | `version` | `1` |
-| `0x06` | `uint16` | `flags` | `0x01` = `THFLAG_SAFETY_BAR`, `0x02` = `THFLAG_SHIFT_PAUSE` |
+| `0x04` | `uint16` | `version` | `1` (kept at `1` for 100% backward compatibility with legacy apps/themes) |
+| `0x06` | `uint16` | `flags` | `0x01`=`THFLAG_SAFETY_BAR`, `0x02`=`THFLAG_SHIFT_PAUSE`, `0x04`=`THFLAG_CUSTOM_BOOT`, `0x08`=`THFLAG_FREE_SPEED` |
 | `0x08` | `uint32` | `theme_id` | Unique uint32 hash/ID |
 | `0x0C` | `uint32` | `payload_crc32` | IEEE 802.3 CRC32 over bytes immediately after header (`widget_count*24 + rule_count*8`) |
 | `0x10` | `uint8` | `bg_mode` | `0=solid`, `1=static_full`, `2=anim_full`, `3=anim_roi` |
-| `0x11` | `uint8` | `bg_fps` | `1..24` |
+| `0x11` | `uint8` | `bg_fps` | `1..60` (60 FPS supported; see VE ROI reuse rules in `hw-render-guide.md`) |
 | `0x12` | `uint16` | `bg_frame_count` | `0..120` (must be `>= 1` for `anim_full` and `anim_roi`) |
 | `0x14` | `int16` | `bg_roi_x` | ROI X offset |
 | `0x16` | `int16` | `bg_roi_y` | ROI Y offset |
-| `0x18` | `uint16` | `bg_roi_w` | ROI width (`480` for full) |
-| `0x1A` | `uint16` | `bg_roi_h` | ROI height (`272` for full) |
+| `0x18` | `uint16` | `bg_roi_w` | ROI width (`480` for full; 16-px aligned for VE reuse) |
+| `0x1A` | `uint16` | `bg_roi_h` | ROI height (`272` for full; 16-px aligned for VE reuse) |
 | `0x1C` | `uint32` | `bg_color` | Solid RGB888 (`0x00RRGGBB`) |
 | `0x20` | `uint8` | `widget_count` | `0..48` |
 | `0x21` | `uint8` | `rule_count` | `0..96` |
 | `0x22` | `uint8` | `palette_count` | `0..7` |
-| `0x23` | `uint8` | `reserved0` | `0` |
+| `0x23` | `uint8` | `reserved0` | `0` if no custom boot anim. When `flags & 0x04`: bits `[5:0]` = boot frames `1..60`, bits `[7:6]` = FPS tier (`0=15, 1=20, 2=24, 3=30`) |
 | `0x24` | `uint32[7]` | `palette[7]` | 7 reusable RGB888 accent colors (28 bytes) |
 
 ### `ThemeWidgetDesc` (24 bytes each, max 48)
@@ -41,7 +41,7 @@ Hard cap: `active.rfs <= 2,097,152 B` (2.0 MiB). Recommended: `<= 1.2 MiB`.
 | Offset | Type | Field | Notes |
 | --- | --- | --- | --- |
 | `0x00` | `uint8` | `type` | `0=icon`, `1=digits`, `2=bar`, `3=frame_gauge`, `4=box` |
-| `0x01` | `uint8` | `prop_id` | `0..25` (`TPROP_*`) |
+| `0x01` | `uint8` | `prop_id` | `0..30` (`TPROP_*`) |
 | `0x02` | `uint8` | `flags` | `TWFLAG_*` |
 | `0x03` | `uint8` | `opa` | Initial opacity `0..255` |
 | `0x04` | `int16` | `x` | X position |
@@ -55,26 +55,16 @@ Hard cap: `active.rfs <= 2,097,152 B` (2.0 MiB). Recommended: `<= 1.2 MiB`.
 | `0x12` | `int16` | `max_val` | Upper bound for `bar` / `frame_gauge` |
 | `0x14` | `uint32` | `color_rgb` | Direct RGB888 color (used only when `color_idx == 0xFF`) |
 
-Widget flags (`TWFLAG_*`):
-
-- `0x01` `TWFLAG_VISIBLE_INIT`: visible on startup (clear for boolean lamps)
-- `0x02` `TWFLAG_ALIGN_CENTER`: digits centered on `x`
-- `0x04` `TWFLAG_ALIGN_RIGHT`: digits right-aligned to `x`
-- `0x08` `TWFLAG_BAR_VERTICAL`: bar grows bottom-to-top
-- `0x10` `TWFLAG_SHOW_SIGN`: digits reserve slot for `-`
-- `0x20` `TWFLAG_ZERO_PAD_2`: digits zero-pad to 2 characters
-- `0x40` `TWFLAG_SUFFIX_ASSET`: digits append `asset_base + 11` suffix PNG
-
 ### `ThemeRuleDesc` (8 bytes each, max 96)
 
 | Offset | Type | Field | Notes |
 | --- | --- | --- | --- |
 | `0x00` | `uint8` | `widget_idx` | `0 .. widget_count - 1` |
-| `0x01` | `uint8` | `prop_id` | `0..25` (`TPROP_*`) |
+| `0x01` | `uint8` | `prop_id` | `0..30` (`TPROP_*`) |
 | `0x02` | `uint8` | `op` | `0=always`, `1===`, `2=!=`, `3=<`, `4=<=`, `5=>`, `6=>=`, `7=bit` |
 | `0x03` | `uint8` | `action` | `0=show`, `1=set_asset`, `2=set_opa`, `3=set_x`, `4=set_y`, `5=set_color`, `6=blink`, `7=pulse_opa` |
 | `0x04` | `int16` | `threshold` | Comparison threshold (bitmask when `op=7`) |
-| `0x06` | `int16` | `param` | Action parameter (for `show`: `0/1`; `set_color`: `0..6`; `blink`/`pulse_opa`: period ms `>=100`) |
+| `0x06` | `int16` | `param` | Action parameter (`show`: `0/1`; `set_color`: `0..6`; `blink`/`pulse_opa`: period ms `>=100`) |
 
 ## 3. Telemetry Property IDs (`TPROP_*`)
 
@@ -106,6 +96,11 @@ Widget flags (`TWFLAG_*`):
 | `23` | `radar_l` | enum | `0=none, 1=caution, 2=warn` |
 | `24` | `radar_r` | enum | `0=none, 1=caution, 2=warn` |
 | `25` | `shift_hold` | bool | `0/1` within 200 ms after gear shift |
+| `26` | `voltage_dv` | number | **V20+**: Pack voltage in `0.1 V` (`793` = `79.3 V`), `-1` invalid. Auto-hides default Home voltage! |
+| `27` | `trip_km10` | number | **V20+**: Single-ride estimated distance in `0.1 km`, `-1` idle |
+| `28` | `trip_min` | number | **V20+**: Single-ride active riding minutes |
+| `29` | `nav_dir` | enum | **OS3.1+**: Compact turn-by-turn direction (`0=none, 1=straight, 2=left, 3=right, 4=uturn, 5=arrive`) |
+| `30` | `music_on` | bool | **OS3.1+**: `0/1` authorized music capsule playing |
 
 ## 4. Wireless Hot-Load Protocol (TCP 16870, `N3TP`)
 

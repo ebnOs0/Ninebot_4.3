@@ -70,6 +70,15 @@ internal class NinebotVehicleBle(
         return readingOnly
     }
     fun endRead() { if(readingOnly) finish("只读查询结束") }
+    val packVoltage = PackVoltage()
+
+    fun readPackVoltage() {
+        if (phase != Phase.ACTIVE || readingOnly || pairing || sending || outgoing.isNotEmpty() ||
+            gatt == null || attempt != state.value.saved) return
+        val (board,index) = packVoltage.query(SystemClock.elapsedRealtime()) ?: return
+        send(board,1,index,byteArrayOf(2))
+    }
+
     private fun queryTft(): Boolean {
         if(phase != Phase.ACTIVE || outgoing.size>3) return false
         return send(35,1,1,byteArrayOf(2)) && send(35,1,243,byteArrayOf(4)) &&
@@ -341,6 +350,7 @@ internal class NinebotVehicleBle(
     private fun handle(frame: NinebotBleProtocol.Frame) {
         if (frame.dst != 0x3e) return
         if (phase == Phase.ACTIVE) {
+            if (!readingOnly) packVoltage.receive(frame, SystemClock.elapsedRealtime())
             readings.value = readings.value.receive(frame)
             preflightSamples.value = preflightSamples.value.receive(frame)
         }
@@ -488,6 +498,7 @@ internal class NinebotVehicleBle(
 
     private fun update(next: Phase, message: String, pressButton: Boolean = false) {
         cancelTimer()
+        if (next != Phase.ACTIVE) packVoltage.clear()
         phase = next
         mutableState.value = state.value.copy(status = message, busy = next != Phase.IDLE,
             scanning = next == Phase.SCAN, pressButton = pressButton)
@@ -511,6 +522,7 @@ internal class NinebotVehicleBle(
     }
 
     private fun closeLink() {
+        packVoltage.clear()
         cancelTimer()
         writeTimer?.let(main::removeCallbacks)
         writeTimer = null

@@ -10,6 +10,11 @@ import java.nio.ByteOrder
 import kotlin.concurrent.thread
 
 class CustomThemeUnitTest {
+    @Test fun themeRateRange() {
+        val rfs=CustomThemeEngine.compileStaticWallpaperRfs(ByteArray(100))
+        for (fps in listOf(1,24,30,45,60)) { rfs[17]=fps.toByte(); CustomThemeEngine.validateRfs(rfs) }
+        for (fps in listOf(0,61)) { rfs[17]=fps.toByte(); assertTrue(runCatching{CustomThemeEngine.validateRfs(rfs)}.isFailure) }
+    }
     @Test
     fun compileAndNbthemeRoundTrip() {
         val fakeJpg = ByteArray(1024) { (it and 0xFF).toByte() }

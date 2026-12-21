@@ -8,11 +8,37 @@ final class CustomThemeViewController: UIViewController, UIDocumentPickerDelegat
     private var themeName = "未加载主题"
     private var activeRfs: Data?
     private var lastJpeg: Data?
+    private var importedArchive: Data?
+    private var revision = 0
+    private func beginEdit() -> Int {
+        revision += 1
+        pushButton.isEnabled = false
+        exportButton.isEnabled = false
+        return revision
+    }
+    private func finishEdit(_ token: Int) -> Bool {
+        guard revision == token else { return false }
+        pushButton.isEnabled = activeRfs != nil
+        exportButton.isEnabled = true
+        return true
+    }
+    private func editError(_ token: Int, _ message: String) {
+        DispatchQueue.main.async {
+            guard self.finishEdit(token) else { return }
+            self.bootFpsSeg.selectedSegmentIndex = Int(self.bootFps.rawValue)
+            self.statusLabel.text = message
+        }
+    }
+    private var bootFrames: [Data] = []
+    private var bootFps: CustomThemeEngine.BootAnimFps = .fps15
+    private var pickingVideoForBoot = false
 
     private let previewView = UIImageView()
     private let nameLabel = UILabel()
+    private let bootBadgeLabel = UILabel()
     private let statusLabel = UILabel()
     private let progressBar = UIProgressView(progressViewStyle: .default)
+    private let bootFpsSeg = UISegmentedControl(items: ["15 FPS", "20 FPS", "24 FPS", "30 FPS"])
     private let hostField = UITextField()
     private let pushButton = UIButton(type: .system)
     private let exportButton = UIButton(type: .system)
@@ -60,10 +86,18 @@ final class CustomThemeViewController: UIViewController, UIDocumentPickerDelegat
         previewView.layer.borderColor = UIColor(white: 0.25, alpha: 1).cgColor
         previewView.heightAnchor.constraint(equalTo: previewView.widthAnchor, multiplier: 272.0 / 480.0).isActive = true
 
-        statusLabel.text = "支持导入 Windows/Android 通用 .nbtheme 或相册选图，无线热加载永久保留（上限 2.0 MiB）"
+        statusLabel.text = "支持导入新/旧版 .nbtheme、相册选图及可选开机动画视频（V20+ 生效，总大小上限 2.0 MiB）"
         statusLabel.font = .systemFont(ofSize: 13)
         statusLabel.textColor = UIColor(white: 0.78, alpha: 1)
         statusLabel.numberOfLines = 0
+
+        bootBadgeLabel.text = "开机动画：未附加（使用车机内置 ASUKA 开机动画）"
+        bootBadgeLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        bootBadgeLabel.textColor = UIColor(red: 0.45, green: 0.85, blue: 1.0, alpha: 1)
+        bootBadgeLabel.numberOfLines = 0
+
+        bootFpsSeg.selectedSegmentIndex = 0
+        bootFpsSeg.addTarget(self, action: #selector(bootFpsChanged), for: .valueChanged)
 
         progressBar.progress = 0
         progressBar.isHidden = true
@@ -75,6 +109,14 @@ final class CustomThemeViewController: UIViewController, UIDocumentPickerDelegat
         rowPick.axis = .horizontal
         rowPick.distribution = .fillEqually
         rowPick.spacing = 10
+
+        let rowBoot = UIStackView(arrangedSubviews: [
+            makeButton("选择开机动画视频", bg: UIColor(red: 0.14, green: 0.22, blue: 0.34, alpha: 1), action: #selector(pickBootVideo)),
+            makeButton("清除开机动画", bg: UIColor(white: 0.16, alpha: 1), action: #selector(clearBootAnim))
+        ])
+        rowBoot.axis = .horizontal
+        rowBoot.distribution = .fillEqually
+        rowBoot.spacing = 10
 
         exportButton.setTitle("导出通用 .nbtheme（互通 Windows / Android）", for: .normal)
         exportButton.setTitleColor(.white, for: .normal)
@@ -109,7 +151,7 @@ final class CustomThemeViewController: UIViewController, UIDocumentPickerDelegat
 
         let resetBtn = makeButton("一键恢复车机内置默认主题", bg: UIColor(red: 0.38, green: 0.12, blue: 0.16, alpha: 1), action: #selector(resetDevice))
 
-        [nameLabel, previewView, statusLabel, progressBar, rowPick, exportButton, hostField, rowIP, pushButton, resetBtn].forEach {
+        [nameLabel, previewView, bootBadgeLabel, statusLabel, progressBar, rowPick, rowBoot, bootFpsSeg, exportButton, hostField, rowIP, pushButton, resetBtn].forEach {
             stack.addArrangedSubview($0)
         }
     }
@@ -137,6 +179,7 @@ final class CustomThemeViewController: UIViewController, UIDocumentPickerDelegat
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
+        let token = beginEdit()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 guard url.pathExtension.lowercased() == "nbtheme" else {
@@ -148,24 +191,109 @@ final class CustomThemeViewController: UIViewController, UIDocumentPickerDelegat
                 }
                 let raw = try Data(contentsOf: url)
                 let (name, rfs, prev) = try CustomThemeEngine.extractFromNbtheme(raw)
+                let bootInfo = CustomThemeEngine.inspectBootAnimation(in: rfs)
+                let wpInfo = CustomThemeEngine.inspectWallpaperProfile(in: rfs)
+                var existing: [Data] = []
+                if bootInfo.frames > 0, let files = try? CustomThemeEngine.romFiles(rfs) {
+                    existing = (0..<bootInfo.frames).compactMap { files[String(format:"boot/%03d.jpg",$0)] }
+                    if existing.count != bootInfo.frames { existing = [] }
+                }
+                let originalFrames = existing
                 DispatchQueue.main.async {
+                    guard self.finishEdit(token) else { return }
                     self.themeName = name
                     self.activeRfs = rfs
-                    self.lastJpeg = prev
+                    self.lastJpeg = nil
+                    self.importedArchive = raw
+                    self.bootFrames = originalFrames
+                    self.bootFps = CustomThemeEngine.BootAnimFps.allCases.first { $0.hz == bootInfo.fps } ?? .fps15
+                    self.bootFpsSeg.selectedSegmentIndex = Int(self.bootFps.rawValue)
                     self.nameLabel.text = name
                     self.previewView.image = prev.flatMap { UIImage(data: $0) }
+                    let veTag = wpInfo.veReuse ? "局部动画 \(wpInfo.fps) FPS · 符合缓存尺寸预算" : (wpInfo.mode >= 2 ? "VE硬解\(wpInfo.fps)FPS/\(wpInfo.frames)帧" : "静态壁纸")
+                    if bootInfo.frames > 0 {
+                        let sec = Double(bootInfo.frames) / Double(max(1, bootInfo.fps))
+                        self.bootBadgeLabel.text = String(format: "开机动画：%d 帧 @ %d FPS（%.1f秒）｜%@", bootInfo.frames, bootInfo.fps, sec, veTag)
+                    } else {
+                        self.bootBadgeLabel.text = "开机动画：无（旧版 .nbtheme 兼容）｜\(veTag)"
+                    }
                     self.statusLabel.text = "已导入 \(name)（\(rfs.count / 1024) KiB / 2048 KiB）"
                     self.pushButton.isEnabled = true
                     self.pushButton.alpha = 1.0
-                    self.exportButton.isHidden = (prev == nil)
+                    self.exportButton.isHidden = false
                 }
-            } catch {
-                DispatchQueue.main.async { self.statusLabel.text = "导入失败：\(error.localizedDescription)" }
-            }
+            } catch { self.editError(token, "导入失败：\(error.localizedDescription)") }
         }
     }
 
+    @objc private func bootFpsChanged() {
+        let fps = CustomThemeEngine.BootAnimFps(rawValue: UInt8(bootFpsSeg.selectedSegmentIndex)) ?? .fps15
+        if bootFrames.isEmpty {
+            if let rfs = activeRfs, CustomThemeEngine.inspectBootAnimation(in: rfs).frames > 0 {
+                bootFpsSeg.selectedSegmentIndex = Int(bootFps.rawValue)
+                statusLabel.text = "原始开机帧不完整，请重新选择视频"
+                return
+            }
+            revision += 1
+            _ = finishEdit(revision)
+            bootFps = fps
+            return
+        }
+        rebuild(bootFrames, fps, beginEdit())
+    }
+
+    @objc private func clearBootAnim() {
+        rebuild([], bootFps, beginEdit())
+    }
+
+    private func rebuild(_ frames: [Data], _ fps: CustomThemeEngine.BootAnimFps, _ token: Int) {
+        guard token == revision else { return }
+        let archive = importedArchive, jpg = lastJpeg
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let rfs: Data
+                let updated: Data?
+                if let archive {
+                    (rfs, updated) = try CustomThemeEngine.editingBoot(archive, frames: frames, fps: fps)
+                } else if let jpg {
+                    rfs = try CustomThemeEngine.compileStaticWallpaperRfs(jpeg480x272: jpg, bootFrames: frames, bootFps: fps)
+                    updated = nil
+                } else {
+                    throw CustomThemeEngine.ThemeError.invalidArchive("请先导入主题或选择壁纸")
+                }
+                DispatchQueue.main.async {
+                    guard self.finishEdit(token) else { return }
+                    self.activeRfs = rfs
+                    self.importedArchive = updated
+                    self.bootFrames = frames
+                    self.bootFps = fps
+                    self.bootFpsSeg.selectedSegmentIndex = Int(fps.rawValue)
+                    self.bootBadgeLabel.text = frames.isEmpty ? "开机动画：使用内置动画" :
+                        String(format:"开机动画：%d 帧 @ %d FPS（%.1f 秒）",frames.count,fps.hz,Double(frames.count)/Double(fps.hz))
+                    self.statusLabel.text = "已更新开机动画，主页布局保留（\(rfs.count / 1024) KiB）"
+                    self.pushButton.isEnabled = true
+                    self.exportButton.isHidden = false
+                }
+            } catch { self.editError(token, "编辑失败，保留原主题：\(error.localizedDescription)") }
+        }
+    }
+
+    @objc private func pickBootVideo() {
+        guard lastJpeg != nil || importedArchive != nil else {
+            statusLabel.text = "请先导入主题或选择相册壁纸"
+            return
+        }
+        pickingVideoForBoot = true
+        var cfg = PHPickerConfiguration()
+        cfg.filter = .videos
+        cfg.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: cfg)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
     @objc private func pickPhoto() {
+        pickingVideoForBoot = false
         var cfg = PHPickerConfiguration()
         cfg.filter = .images
         cfg.selectionLimit = 1
@@ -176,40 +304,76 @@ final class CustomThemeViewController: UIViewController, UIDocumentPickerDelegat
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
-        guard let provider = results.first?.itemProvider, provider.canLoadObject(ofClass: UIImage.self) else { return }
+        guard let provider = results.first?.itemProvider else { return }
+        if pickingVideoForBoot {
+            guard provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) else { return }
+            let token = beginEdit()
+            let fps = bootFps
+            statusLabel.text = "正在抽帧并压缩 480×272 开机动画（\(fps.title)）..."
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { [weak self] url, err in
+                guard let self = self else { return }
+                guard let srcUrl = url else {
+                    self.editError(token, "读取视频失败：\(err?.localizedDescription ?? "未知错误")")
+                    return
+                }
+                let tmpCopy = FileManager.default.temporaryDirectory.appendingPathComponent("boot_src_\(UUID().uuidString).mov")
+                do {
+                    try FileManager.default.copyItem(at: srcUrl, to: tmpCopy)
+                    defer { try? FileManager.default.removeItem(at: tmpCopy) }
+                    let frames = try CustomThemeEngine.prepareBootAnimationFrames(fromVideoURL: tmpCopy, maxFrames: 45, fps: fps)
+                    DispatchQueue.main.async {
+                        self.rebuild(frames, fps, token)
+                    }
+                } catch {
+                    self.editError(token, "开机动画处理失败：\(error.localizedDescription)")
+                }
+            }
+            return
+        }
+        guard provider.canLoadObject(ofClass: UIImage.self) else { return }
+        let token = beginEdit()
+        let frames = importedArchive == nil ? bootFrames : []
+        let fps = bootFps
         statusLabel.text = "正在裁剪并编译 480×272 壁纸..."
         provider.loadObject(ofClass: UIImage.self) { [weak self] obj, err in
             guard let self = self else { return }
             guard let img = obj as? UIImage else {
-                DispatchQueue.main.async { self.statusLabel.text = "读取相册图片失败：\(err?.localizedDescription ?? "未知错误")" }
+                self.editError(token, "读取相册图片失败：\(err?.localizedDescription ?? "未知错误")")
                 return
             }
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     let jpg = try CustomThemeEngine.prepareStaticWallpaperJpeg(image: img)
-                    let rfs = try CustomThemeEngine.compileStaticWallpaperRfs(jpeg480x272: jpg)
+                    let rfs = try CustomThemeEngine.compileStaticWallpaperRfs(jpeg480x272: jpg, bootFrames: frames, bootFps: fps)
                     DispatchQueue.main.async {
-                        self.themeName = "iPhone 相册自定义壁纸"
+                        guard self.finishEdit(token) else { return }
+                        self.importedArchive = nil
+                        self.bootFrames = frames
+                        if frames.isEmpty { self.bootBadgeLabel.text = "开机动画：使用内置动画" }
+                        self.themeName = "iPhone 相册自定义主题"
                         self.lastJpeg = jpg
                         self.activeRfs = rfs
                         self.nameLabel.text = self.themeName
                         self.previewView.image = UIImage(data: jpg)
-                        self.statusLabel.text = "已生成 480×272 壁纸主题（\(rfs.count / 1024) KiB / 2048 KiB）"
+                        self.statusLabel.text = "已生成 480×272 主题（\(rfs.count / 1024) KiB / 2048 KiB）"
                         self.pushButton.isEnabled = true
                         self.pushButton.alpha = 1.0
                         self.exportButton.isHidden = false
                     }
                 } catch {
-                    DispatchQueue.main.async { self.statusLabel.text = "图片处理失败：\(error.localizedDescription)" }
+                    self.editError(token, "图片处理失败：\(error.localizedDescription)")
                 }
             }
         }
     }
 
     @objc private func exportNbtheme() {
-        guard let jpg = lastJpeg, let rfs = activeRfs else { return }
+        guard let rfs = activeRfs else { return }
         do {
-            let nb = try CustomThemeEngine.packNbtheme(name: themeName, jpeg480x272: jpg, rfs: rfs)
+            let nb: Data
+            if let archive = importedArchive { nb = archive }
+            else if let jpg = lastJpeg { nb = try CustomThemeEngine.packNbtheme(name: themeName, jpeg480x272: jpg, rfs: rfs) }
+            else { return }
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("custom_theme.nbtheme")
             try nb.write(to: tmp)
             let av = UIActivityViewController(activityItems: [tmp], applicationActivities: nil)

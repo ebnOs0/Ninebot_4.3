@@ -1,0 +1,98 @@
+{
+  "name": "OS3.1-60FPS-VE-ROI-Boot-Demo",
+  "keep_stock_safety_bar": true,
+  "shift_pause_anim": false,
+  "free_speed_layout": true,
+  "background": {
+    "mode": "anim_roi",
+    "fps": 60,
+    "frame_count": 32,
+    "roi": [192, 104, 96, 64],
+    "color": "#07090D"
+  },
+  "boot_animation": {
+    "fps": 20,
+    "frame_count": 30
+  },
+  "palette": [
+    "#00E5FF",
+    "#FF3D5A",
+    "#FFB300",
+    "#00E676",
+    "#FFFFFF",
+    "#111824",
+    "#7C4DFF"
+  ],
+  "widgets": [
+    {
+      "type": "box",
+      "prop": "none",
+      "x": 10,
+      "y": 230,
+      "w": 460,
+      "h": 34,
+      "radius": 10,
+      "opa": 195,
+      "color_idx": 5
+    },
+    {
+      "type": "bar",
+      "prop": "soc",
+      "x": 22,
+      "y": 243,
+      "w": 160,
+      "h": 8,
+      "min": 0,
+      "max": 100,
+      "color_idx": 3
+    },
+    {
+      "type": "bar",
+      "prop": "power",
+      "x": 298,
+      "y": 243,
+      "w": 160,
+      "h": 8,
+      "min": 0,
+      "max": 4000,
+      "color_idx": 0
+    },
+    {
+      "type": "bar",
+      "prop": "voltage_dv",
+      "x": 196,
+      "y": 243,
+      "w": 88,
+      "h": 8,
+      "min": 580,
+      "max": 840,
+      "color_idx": 0
+    }
+  ],
+  "rules": [
+    {
+      "widget": 1,
+      "prop": "soc",
+      "op": "<=",
+      "threshold": 20,
+      "action": "set_color",
+      "param": 1
+    },
+    {
+      "widget": 2,
+      "prop": "regen",
+      "op": "==",
+      "threshold": 1,
+      "action": "set_color",
+      "param": 3
+    },
+    {
+      "widget": 3,
+      "prop": "voltage_dv",
+      "op": "<",
+      "threshold": 620,
+      "action": "set_color",
+      "param": 1
+    }
+  ]
+}

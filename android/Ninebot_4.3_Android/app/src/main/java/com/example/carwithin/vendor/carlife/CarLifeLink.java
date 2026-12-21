@@ -117,6 +117,7 @@ public final class CarLifeLink {
         void onState(String state);
 
         /** 手机端返回的实际画布尺寸与帧率。 */
+        default void onCanvasRequested() {}
         void onVideoInit(int width, int height, int fps);
 
         /** 一帧 H.264（Annex-B，已解密）。 */
@@ -633,6 +634,7 @@ public final class CarLifeLink {
                 videoInitSent = true;
                 sendCmd(MSG_VIDEO_INIT, new Proto.Writer()
                         .int32(1, reqWidth).int32(2, reqHeight).int32(3, reqFps).toByteArray());
+                callback.onCanvasRequested();
                 state("请求画布 " + reqWidth + "x" + reqHeight + "@" + reqFps);
                 break;
             }

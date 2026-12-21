@@ -433,8 +433,10 @@ final class NinebotOutput {
                 rateStart = now
                 rateCount = 0
             }
-            if let r = rateRequest, rateCount < 5, now-rateStart < 0.75 {
-                nextVideoFrame = now + 0.10
+            // The instrument requires consecutive matching cards. Allow video between pairs.
+            if let r = rateRequest, rateCount < 6, now-rateStart < 0.75,
+               rateCount % 2 == 1 || now-rateStart >= Double(rateCount / 2) * 0.26 {
+                nextVideoFrame = now + (rateCount % 2 == 0 ? 0.06 : 1.0 / Double(fps))
                 rateCount += 1
                 jpegTimestamp = UInt32(truncatingIfNeeded: Self.unixMilliseconds)
                 do {

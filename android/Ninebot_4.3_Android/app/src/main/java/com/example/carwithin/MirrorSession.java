@@ -15,6 +15,7 @@ public final class MirrorSession {
     public interface Listener {
         void log(String message);
         void stats(String message);
+        default byte[] voltagePacket(long now) { return null; }
         void finished();
         default void finished(String reason) { finished(); }
     }
@@ -332,6 +333,8 @@ public final class MirrorSession {
         long[] packetCount={0},byteCount={0};int frames=0,replies=0,counter=0;
         boolean self=route==null;
         NinebotJpegHeartbeat heartbeat = new NinebotJpegHeartbeat();
+        DatagramSocket volts = null;
+        long nextVoltage = 0;
         String finishedReason = null;
         try {
             if (!self && !openJpegSockets()) return;
@@ -339,7 +342,8 @@ public final class MirrorSession {
             bitmap=Bitmap.createBitmap(profile.width(),profile.height(),Bitmap.Config.ARGB_8888);
             Canvas canvas=new Canvas(bitmap);Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
             ByteArrayOutputStream encoded=new ByteArrayOutputStream(32768);
-            long began=SystemClock.elapsedRealtime(),nextFrame=began,nextBeat=began,nextStats=began+1000;
+            long began=SystemClock.elapsedRealtime(),nextBeat=began,nextStats=began+1000;
+            long jpegDueNs=SystemClock.elapsedRealtimeNanos();
             long priorFrames=0,priorAt=began;
             if(!self) Asuka.INSTANCE.open(this);
             listener.log("JPEG/RTP："+profile.width()+"×"+profile.height()+" / "+profile.fps()+"FPS / 质量"+profile.jpegQuality()+"；1400字节分片，不使用H.264关键帧重复");
@@ -387,6 +391,24 @@ public final class MirrorSession {
                         listener.log(finishedReason);
                         break;
                     }
+                    if (!stopped && state == NinebotJpegHeartbeat.State.READY && now >= nextVoltage) {
+                        nextVoltage = now + 500;
+                        byte[] sample = listener.voltagePacket(now);
+                        if (sample != null) {
+                            try {
+                                if (volts == null) {
+                                    volts = new DatagramSocket(null);
+                                    if (route.network()!=null) route.network().bindSocket(volts);
+                                    volts.bind(new InetSocketAddress(route.local(),0));
+                                }
+                                volts.send(new DatagramPacket(sample,sample.length,route.remote(),16871));
+                            } catch (IOException | RuntimeException ignored) {
+                                if (volts != null) volts.close();
+                                volts = null;
+                                nextVoltage = now + 2000;
+                            }
+                        }
+                    }
                     if (state == NinebotJpegHeartbeat.State.WAITING) {
                         if (now >= nextStats) {
                             listener.stats("等待九号 4.3 寸仪表回应，请检查仪表是否已进入投屏模式");
@@ -396,7 +418,7 @@ public final class MirrorSession {
                         continue;
                     }
                 }
-                if(now>=nextFrame) {
+                if(SystemClock.elapsedRealtimeNanos()>=jpegDueNs) {
                     byte[] override = self ? null : Asuka.INSTANCE.frame(this,now);
                     if(override!=null || source.draw(canvas,paint,frames)) {
                         encoded.reset();
@@ -433,7 +455,9 @@ public final class MirrorSession {
                         }
                         if(override==null) source.submitted();
                     }
-                    nextFrame=override!=null ? now+100 : FramePacing.nextDeadline(SystemClock.elapsedRealtime(),nextFrame,profile.fps());
+                    long completedNs=SystemClock.elapsedRealtimeNanos();
+                    jpegDueNs=override!=null ? completedNs+100_000_000L :
+                            FramePacing.nextJpegNs(completedNs,jpegDueNs,profile.fps());
                 }
                 now=SystemClock.elapsedRealtime();
                 if(now>=nextStats) {
@@ -453,6 +477,7 @@ public final class MirrorSession {
             }
         }
         finally {
+            if (volts != null) volts.close();
             Asuka.INSTANCE.close(this);
             if (control != null) {
                 if (heartbeat.state(SystemClock.elapsedRealtime()) == NinebotJpegHeartbeat.State.READY) {

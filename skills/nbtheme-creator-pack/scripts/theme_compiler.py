@@ -25,6 +25,13 @@ N3_THEME_VERSION = 1
 MAX_WIDGETS = 48
 MAX_RULES = 96
 MAX_BG_FRAMES = 120
+MAX_BOOT_FRAMES = 60
+BOOT_FPS_TIERS = {15: 0, 20: 1, 24: 2, 30: 3}
+BOOT_FPS_FROM_TIER = (15, 20, 24, 30)
+THFLAG_CUSTOM_BOOT = 0x04
+THFLAG_FREE_SPEED = 0x08
+VE_REUSE_MAX_FRAMES = 60
+VE_REUSE_MAX_PX = 196608
 MAX_PKG_BYTES = 2 * 1024 * 1024       # 2.0 MiB hard cap for vehicle active.rfs
 MAX_NBTHEME_BYTES = 4 * 1024 * 1024   # 4.0 MiB hard cap for universal .nbtheme archive
 MAX_STATIC_BG_BYTES = 64 * 1024
@@ -37,7 +44,8 @@ PROP_MAP = {
     "lamp_pos": 11, "lamp_low": 12, "lamp_high": 13, "lamp_fog": 14,
     "cruise": 15, "park": 16, "charging": 17, "tcs": 18, "fault_mask": 19,
     "wifi": 20, "bt": 21, "cp_state": 22, "radar_l": 23, "radar_r": 24,
-    "shift_hold": 25,
+    "shift_hold": 25, "voltage_dv": 26, "trip_km10": 27, "trip_min": 28,
+    "nav_dir": 29, "music_on": 30,
 }
 
 BG_MODE_MAP = {"solid": 0, "static_full": 1, "anim_full": 2, "anim_roi": 3}
@@ -68,8 +76,8 @@ def compile_theme_bin(manifest: dict[str, Any]) -> bytes:
     bg = manifest.get("background", {})
     bg_mode = BG_MODE_MAP[bg.get("mode", "solid")]
     bg_fps = int(bg.get("fps", 16))
-    if not (1 <= bg_fps <= 24):
-        raise ValueError(f"bg_fps out of range 1..24: {bg_fps}")
+    if not (1 <= bg_fps <= 60):
+        raise ValueError(f"bg_fps out of range 1..60: {bg_fps}")
     bg_frames = int(bg.get("frame_count", 0))
     if bg_frames > MAX_BG_FRAMES:
         raise ValueError(f"bg_frame_count exceeds {MAX_BG_FRAMES}: {bg_frames}")
@@ -152,6 +160,20 @@ def compile_theme_bin(manifest: dict[str, Any]) -> bytes:
         flags |= 0x01
     if manifest.get("shift_pause_anim", True):
         flags |= 0x02
+    if manifest.get("free_speed_layout", False):
+        flags |= THFLAG_FREE_SPEED
+
+    reserved0 = 0
+    boot_cfg = manifest.get("boot_animation")
+    if isinstance(boot_cfg, dict) and int(boot_cfg.get("frame_count", 0)) > 0:
+        bf = int(boot_cfg["frame_count"])
+        bfps = int(boot_cfg.get("fps", 20))
+        if not (1 <= bf <= MAX_BOOT_FRAMES):
+            raise ValueError(f"boot_animation.frame_count out of range 1..{MAX_BOOT_FRAMES}: {bf}")
+        if bfps not in BOOT_FPS_TIERS:
+            raise ValueError(f"boot_animation.fps must be one of {sorted(BOOT_FPS_TIERS)}: {bfps}")
+        flags |= THFLAG_CUSTOM_BOOT
+        reserved0 = (BOOT_FPS_TIERS[bfps] << 6) | bf
 
     theme_id = int(manifest.get("theme_id", zlib.crc32(manifest.get("name", "custom").encode()) & 0xFFFFFFFF))
     hdr = struct.pack(
@@ -169,7 +191,7 @@ def compile_theme_bin(manifest: dict[str, Any]) -> bytes:
         len(widgets_raw),
         len(rules_raw),
         palette_cnt,
-        0,
+        reserved0,
         *palette,
     )
     return hdr + payload
@@ -186,17 +208,27 @@ def inspect_theme_bin(blob: bytes) -> dict[str, Any]:
     calc_crc = zlib.crc32(payload) & 0xFFFFFFFF
     if calc_crc != crc:
         raise ValueError(f"CRC mismatch: header=0x{crc:08x} actual=0x{calc_crc:08x}")
-    wcnt, rcnt = fields[13], fields[14]
+    wcnt, rcnt, pcnt, reserved0 = fields[13], fields[14], fields[15], fields[16]
     expected_len = wcnt * 24 + rcnt * 8
     if len(payload) != expected_len:
         raise ValueError(f"payload size {len(payload)} != expected {expected_len}")
+    boot_frames = (reserved0 & 0x3F) if (flags & THFLAG_CUSTOM_BOOT) else 0
+    boot_fps = BOOT_FPS_FROM_TIER[(reserved0 >> 6) & 3] if boot_frames else 0
+    roi = list(fields[8:12])
+    ve_reuse = (fields[5] == 3 and 1 <= fields[7] <= VE_REUSE_MAX_FRAMES and
+                roi[2] > 0 and roi[3] > 0 and (roi[2] % 16 == 0) and (roi[3] % 16 == 0) and
+                roi[2] * roi[3] * fields[7] <= VE_REUSE_MAX_PX)
     return {
         "version": ver,
+        "flags": f"0x{flags:04x}",
         "theme_id": f"0x{theme_id:08x}",
         "bg_mode": fields[5],
         "bg_fps": fields[6],
         "bg_frames": fields[7],
-        "roi": list(fields[8:12]),
+        "roi": roi,
+        "ve_zero_decode_reuse": ve_reuse,
+        "boot_frames": boot_frames,
+        "boot_fps": boot_fps,
         "widgets": wcnt,
         "rules": rcnt,
         "total_bytes": len(blob),
@@ -289,7 +321,7 @@ def compile_active_rfs(manifest: dict[str, Any], assets: dict[str, bytes]) -> by
         if norm == "bg/base.jpg" or (norm == "bg/000.jpg" and manifest.get("background", {}).get("mode") == "static_full"):
             if len(data) > MAX_STATIC_BG_BYTES:
                 raise ValueError(f"{norm} exceeds {MAX_STATIC_BG_BYTES} B limit ({len(data)} B)")
-        elif norm.startswith("bg/"):
+        elif norm.startswith("bg/") or norm.startswith("boot/"):
             if len(data) > MAX_ANIM_FRAME_BYTES:
                 raise ValueError(f"{norm} exceeds {MAX_ANIM_FRAME_BYTES} B frame limit ({len(data)} B)")
         elif norm.startswith("a/"):
@@ -352,7 +384,7 @@ def unpack_nbtheme(nbtheme_bytes: bytes) -> tuple[dict[str, Any], dict[str, byte
         theme_json = json.loads(zf.read("theme.json").decode("utf-8"))
         assets: dict[str, bytes] = {}
         for name in zf.namelist():
-            if name.startswith("bg/") and not name.endswith("/"):
+            if (name.startswith("bg/") or name.startswith("boot/")) and not name.endswith("/"):
                 assets[name] = zf.read(name)
             elif name.startswith("assets/a/") and not name.endswith("/"):
                 assets[name[len("assets/"):]] = zf.read(name)
@@ -401,7 +433,40 @@ def self_test() -> None:
     nb = pack_nbtheme(sample, fake_assets)
     t2, a2, m2 = unpack_nbtheme(nb)
     assert t2["name"] == sample["name"] and a2 == fake_assets and m2["schema_version"] == 1
-    print("SELF-TEST PASS:", json.dumps({**info, "rfs_bytes": len(rfs), "nbtheme_bytes": len(nb)}, ensure_ascii=False))
+    assert info["boot_frames"] == 0 and info["ve_zero_decode_reuse"] is True
+
+    # Test OS3.1 60 FPS ROI + custom boot animation + voltage_dv/nav_dir/music_on
+    v20_sample = dict(sample)
+    v20_sample["background"] = {"mode": "anim_roi", "fps": 60, "frame_count": 2, "roi": [192, 104, 96, 64], "color": "#07090D"}
+    v20_sample["boot_animation"] = {"fps": 20, "frame_count": 2}
+    v20_sample["free_speed_layout"] = True
+    v20_assets = dict(fake_assets)
+    v20_assets["boot/000.jpg"] = b"\xff\xd8\xff\xe0BOOT0\xff\xd9"
+    v20_assets["boot/001.jpg"] = b"\xff\xd8\xff\xe0BOOT1\xff\xd9"
+    v20_bin = compile_theme_bin(v20_sample)
+    v20_info = inspect_theme_bin(v20_bin)
+    assert v20_info["bg_fps"] == 60 and v20_info["boot_frames"] == 2 and v20_info["boot_fps"] == 20 and v20_info["ve_zero_decode_reuse"] is True
+    v20_nb = pack_nbtheme(v20_sample, v20_assets)
+    _, v20_a2, _ = unpack_nbtheme(v20_nb)
+    assert v20_a2 == v20_assets
+    print("SELF-TEST PASS:", json.dumps({**v20_info, "rfs_bytes": len(rfs), "nbtheme_bytes": len(v20_nb)}, ensure_ascii=False))
+
+
+def _collect_sibling_assets(manifest_path: Path) -> dict[str, bytes]:
+    base = manifest_path.parent
+    assets: dict[str, bytes] = {}
+    for sub in ("bg", "boot", "a"):
+        d = base / sub
+        if d.is_dir():
+            for p in sorted(d.iterdir()):
+                if p.is_file():
+                    assets[f"{sub}/{p.name}"] = p.read_bytes()
+    assets_a = base / "assets" / "a"
+    if assets_a.is_dir():
+        for p in sorted(assets_a.iterdir()):
+            if p.is_file():
+                assets.setdefault(f"a/{p.name}", p.read_bytes())
+    return assets
 
 
 def main() -> int:
@@ -414,11 +479,28 @@ def main() -> int:
         self_test()
         return 0
     if not args.manifest or not args.output:
-        ap.error("Provide <manifest.json> <output.bin> or --self-test")
-    m = json.loads(Path(args.manifest).read_text("utf-8"))
-    blob = compile_theme_bin(m)
-    Path(args.output).write_bytes(blob)
-    print("COMPILED:", json.dumps(inspect_theme_bin(blob), ensure_ascii=False))
+        ap.error("Provide <manifest.json> <output.rfs | output.nbtheme | output.bin> or --self-test")
+    mpath = Path(args.manifest)
+    opath = Path(args.output)
+    m = json.loads(mpath.read_text("utf-8"))
+    ext = opath.suffix.lower()
+    if ext == ".rfs":
+        assets = _collect_sibling_assets(mpath)
+        rfs = compile_active_rfs(m, assets)
+        opath.write_bytes(rfs)
+        info = inspect_theme_bin(rfs[:4096].rstrip(b"\x00") if False else compile_theme_bin(m))
+        print("COMPILED RFS:", json.dumps({**info, "rfs_bytes": len(rfs), "asset_files": len(assets)}, ensure_ascii=False))
+    elif ext == ".nbtheme":
+        assets = _collect_sibling_assets(mpath)
+        preview = (mpath.parent / "preview.jpg").read_bytes() if (mpath.parent / "preview.jpg").is_file() else None
+        nb = pack_nbtheme(m, assets, preview_jpg=preview)
+        opath.write_bytes(nb)
+        info = inspect_theme_bin(compile_theme_bin(m))
+        print("PACKED NBTHEME:", json.dumps({**info, "nbtheme_bytes": len(nb), "asset_files": len(assets)}, ensure_ascii=False))
+    else:
+        blob = compile_theme_bin(m)
+        opath.write_bytes(blob)
+        print("COMPILED BIN:", json.dumps(inspect_theme_bin(blob), ensure_ascii=False))
     return 0
 
 

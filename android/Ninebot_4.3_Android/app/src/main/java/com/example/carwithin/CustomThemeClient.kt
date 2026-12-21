@@ -365,7 +365,7 @@ object CustomThemeEngine {
         require(h.getInt(0)==THEME_MAGIC && h.getShort(4).toInt()==THEME_VERSION) { "主题版本不兼容" }
         val widgets=data[32].toInt() and 255
         val rules=data[33].toInt() and 255
-        require(widgets<=48 && rules<=96 && data[16].toInt() in 0..3 && data[17].toInt() in 1..24) { "主题布局超出仪表限制" }
+        require(widgets<=48 && rules<=96 && data[16].toInt() in 0..3 && data[17].toInt() in 1..60) { "主题布局超出仪表限制" }
         require(crc32(data,64,widgets*24+rules*8).toInt()==h.getInt(12)) { "主题布局校验失败" }
         require(String(data,ROMFS_OFFSET,8,Charsets.US_ASCII)=="-rom1fs-" &&
             h.order(ByteOrder.BIG_ENDIAN).getInt(ROMFS_OFFSET+8)==data.size-ROMFS_OFFSET) { "主题资源目录损坏" }

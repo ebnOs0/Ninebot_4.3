@@ -4,8 +4,15 @@ package com.example.carwithin;
 public final class FramePacing {
     private FramePacing() {}
     public static long intervalMs(int fps) {
-        if(fps<5 || fps>30)throw new IllegalArgumentException("FPS须为5–30");
+        if(fps<5 || fps>60)throw new IllegalArgumentException("FPS须为5–60");
         return Math.round(1000.0/fps);
+    }
+    /** Advance on a fixed clock. Skip missed slots, never queue stale frames. */
+    public static long nextJpegNs(long now,long due,int fps) {
+        if (fps<5 || fps>60) throw new IllegalArgumentException("fps");
+        long step=1_000_000_000L/fps;
+        if (now-due>=step) return now+step;
+        return due+step;
     }
     public static long delayMs(long start,long end,int fps) {
         return Math.max(1,intervalMs(fps)-Math.max(0,end-start));

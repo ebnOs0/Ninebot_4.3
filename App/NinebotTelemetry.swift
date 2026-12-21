@@ -30,6 +30,78 @@ enum NinebotTelemetryRegister: UInt8, CaseIterable {
     static let slowGroup: [NinebotTelemetryRegister] = [.battery, .leftMileage, .singleMileage]
 }
 
+/// Uses the existing voltage time slot only, never sends a vehicle control command.
+/// DIS B1 is preferred. Qualify a single occupied BMS bay by observed variation
+/// before using it: some firmware returns a constant nominal voltage on 1A.
+struct N3VoltageSource {
+    typealias Query = (board: UInt8, index: UInt8)
+    private var pending: Query?
+    private var issued: TimeInterval = 0
+    private var misses = 0
+    private var bay: UInt8?
+    private var baysAt: TimeInterval = -100
+    private var previous: UInt16?
+    private var variedAt: TimeInterval = -100
+    private var lastDIS: TimeInterval = -100
+    private var retryAt: TimeInterval = 0
+
+    mutating func next(_ now: TimeInterval) -> Query {
+        let query: Query
+        if misses < 3 || now < retryAt || now - lastDIS >= 8 {
+            query = (1, 0xb1)
+            lastDIS = now
+            misses = min(3, misses + 1)
+        } else if now - baysAt >= 12 {
+            query = (1, 0xb2)
+            bay = nil
+            previous = nil
+            variedAt = -100
+            retryAt = now + 30
+        } else if let bay {
+            query = (bay, 0x1a)
+        } else {
+            query = (1, 0xb1)
+            lastDIS = now
+        }
+        pending = query
+        issued = now
+        return query
+    }
+
+    mutating func accept(board: UInt8, index: UInt8, payload: Data, now: TimeInterval) -> UInt16? {
+        guard let q = pending, q.board == board, q.index == index,
+              now >= issued, now - issued <= 2.5, payload.count == 2 else { return nil }
+        pending = nil
+        let raw = UInt16(payload[payload.startIndex]) | UInt16(payload[payload.startIndex + 1]) << 8
+        if index == 0xb2 {
+            switch (raw >> 8) & 7 {
+            case 1: bay = 7
+            case 2: bay = 6
+            case 4: bay = 5
+            default: return nil
+            }
+            baysAt = now
+            retryAt = 0
+            return nil
+        }
+        guard (1000...15000).contains(raw) else { return nil }
+        if board == 1 {
+            misses = 0
+            bay = nil
+            baysAt = -100
+            return raw
+        }
+        guard board == bay, now - baysAt < 12 else { return nil }
+        defer { previous = raw }
+        guard let old = previous, abs(Int(raw)-Int(old)) <= 500 else {
+            variedAt = -100
+            return nil
+        }
+        if old != raw { variedAt = now }
+        return now - variedAt < 10 ? raw : nil
+    }
+}
+
 /// Real-time vehicle telemetry snapshot consumed by the dynamic wallpaper and CarPlay mini-widget.
 struct NinebotTelemetrySnapshot: Equatable {
     var speedKmh: Double = 0
@@ -172,6 +244,15 @@ final class NinebotTelemetryStore {
         }
         for handler in handlers {
             handler(updated)
+        }
+    }
+
+    func acceptBMSVoltage(_ cv: UInt16, now: TimeInterval) {
+        guard (1000...15000).contains(cv) else { return }
+        lock.withLock {
+            guard !snapshot.isSimulated else { return }
+            snapshot.packCentivolts = cv
+            snapshot.voltageAt = now
         }
     }
 

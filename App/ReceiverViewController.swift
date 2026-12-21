@@ -250,6 +250,14 @@ final class ReceiverViewController: UIViewController {
         references.textAlignment = .center
         stack.setCustomSpacing(2, after: author)
         stack.addArrangedSubview(references)
+        let licenseLabel = UILabel()
+        licenseLabel.text = "本软件开源免费"
+        licenseLabel.font = .preferredFont(forTextStyle: .footnote)
+        licenseLabel.adjustsFontForContentSizeCategory = true
+        licenseLabel.textColor = .systemGreen
+        licenseLabel.textAlignment = .center
+        stack.setCustomSpacing(4, after: references)
+        stack.addArrangedSubview(licenseLabel)
         NotificationCenter.default.addObserver(self,selector:#selector(updateRates),name:HomeRateSync.changed,object:nil)
     }
     @objc private func showAsukaPerformance() {
@@ -266,7 +274,7 @@ final class ReceiverViewController: UIViewController {
         projectionRateLabel.text = "\(ProjectionDisplayConfigStore.shared.current.carPlayFPS) FPS"
     }
     @objc private func chooseRingRate() {
-        let a = UIAlertController(title:"星环刷新率", message:"适用于 Asuka 3.3。仅调整星环光弧，静止时不重复绘制。请停车并保持 CarPlay 投屏，或在 90 秒内启动投屏。同步时会短暂显示设置画面。确认后返回仪表主页查看，冷启动恢复 30 FPS。", preferredStyle:.alert)
+        let a = UIAlertController(title:"星环刷新率", message:"适用于 Asuka OS 3.1 系列。仅调整星环光弧，静止时不重复绘制。请停车并保持 CarPlay 投屏，或在 90 秒内启动投屏。同步时会短暂显示设置画面。确认后返回仪表主页查看，冷启动恢复固件默认值。", preferredStyle:.alert)
         for fps in HomeRateSync.Target.ring.options {
             a.addAction(UIAlertAction(title:"\(fps) FPS", style:.default) { [weak self] _ in
                 let vehicle = NinebotTelemetryStore.shared.current
@@ -289,7 +297,7 @@ final class ReceiverViewController: UIViewController {
     @objc private func chooseProjectionRate() { chooseRate(home:false) }
     private func chooseRate(home:Bool) {
         let a = UIAlertController(title:home ? "动态壁纸帧率" : "CarPlay 帧率",
-            message:home ? "V39 支持 30 / 60 FPS。内置动画最高 24 帧，自定义壁纸按素材帧率限速。停车后同步，90 秒内启动投屏，退出投屏生效。重启恢复默认。" : "调整手机向仪表发送画面的目标帧率。",preferredStyle:.alert)
+            message:home ? "OS 3.1 系列支持 30 / 60 FPS。内置动画最高 24 帧，自定义壁纸按素材帧率限速。停车后同步，90 秒内启动投屏，退出投屏生效。重启恢复默认。" : "调整手机向仪表发送画面的目标帧率。",preferredStyle:.alert)
         for fps in (home ? HomeRateSync.Target.wallpaper.options : ProjectionDisplayConfig.allowedFPSOptions) {
             a.addAction(UIAlertAction(title:"\(fps) FPS",style:.default) { _ in
                 if home { HomeRateSync.shared.select(fps) }
@@ -320,6 +328,12 @@ final class ReceiverViewController: UIViewController {
         }
         coordinator.onNeedsWiFiPrompt = { [weak self] message in
             self?.promptWiFiSetup(message: message)
+        }
+        coordinator.onErrorAlert = { [weak self] title, message in
+            guard let self, self.presentedViewController == nil else { return }
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default))
+            self.present(alert, animated: true)
         }
         coordinator.onVideoSurfaceSuspend = { [weak self] in
             self?.videoSurface.suspendForExternalOutput()

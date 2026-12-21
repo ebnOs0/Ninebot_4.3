@@ -9,16 +9,18 @@ nbtheme-creator-pack/
 ├── SKILL.md                          # AI 技能主指令（壁纸规格 / 布局规则 / 编译校验流程）
 ├── README.md                         # 使用说明（人类 & AI 快速上手）
 ├── references/
-│   ├── format-spec.md                # .nbtheme / theme.bin / active.rfs 二进制与 JSON 完整规范
+│   ├── format-spec.md                # .nbtheme / theme.bin / active.rfs 二进制与 JSON 完整规范（OS3 V20/OS3.1）
+│   ├── hw-render-guide.md            # ArtInChip D13x 硬件加速指南（60 FPS / VE 零解码复用 / DE 翻页 / GE2D 安全封装）
 │   ├── local-assets.md               # 仪表本地已内置资源清单（示廓灯/远近光/转向灯/故障/档位/数字）
 │   └── theme_format.h                # 与固件逐字节一致的 C 头文件
 ├── scripts/                          # 纯 Python 3 标准库（零第三方依赖）
-│   ├── theme_compiler.py             # theme.json -> theme.bin / active.rfs 编译器
-│   ├── validate_nbtheme.py           # .nbtheme / theme.json / theme.bin / active.rfs 合法性校验器
+│   ├── theme_compiler.py             # theme.json -> active.rfs / .nbtheme / theme.bin 编译器
+│   ├── validate_nbtheme.py           # .nbtheme / theme.json / theme.bin / active.rfs 合法性校验器（含 VE 复用与开机动画校验）
 │   └── push_theme.py                 # TCP 16870 无线热推送客户端
 └── assets/
     └── examples/
-        └── minimal_theme.json        # 最小可运行示例（含电量条、远光自动显隐、左右转向闪烁）
+        ├── minimal_theme.json        # 最小可运行示例（含电量条、远光自动显隐、左右转向闪烁）
+        └── os31_60fps_boot_theme.json # OS3.1 60 FPS VE 零解码 ROI 复用 + 自定义开机动画示例
 ```
 
 ## 给别人直接用 AI 运行的两种方式
@@ -55,6 +57,6 @@ python scripts/theme_compiler.py assets/examples/minimal_theme.json out_active.r
 python scripts/push_theme.py --host 192.168.100.1 --push out_active.rfs
 ```
 
-## 车机端切换说明（Asuka OS V37）
+## 车机端切换说明（Asuka OS3 V20 / OS3.1.1）
 
-推送后主题保存在 `/data/themes/active.rfs`（断电保留）。在仪表 **设置 → 主题壁纸 → 壁纸模式** 中可随时在内置 `动态 / 静态 / 纯黑 / 圆环` 与 **`CUSTOM THEME`** 之间切换，切回内置主题不会删除已导入的自定义主题。
+支持 **60 FPS** 动画（`anim_roi` 命中 ArtInChip D13x **VE 零解码复用池**可零解码 60 帧，上限 60 帧 / 196,608 px）及可选自定义开机动画（`boot/000.jpg..059.jpg`），并 100% 向下兼容旧版主题与旧版 App。推送后主题保存在 `/data/themes/active.rfs`（断电保留）。在仪表 **设置 → 主题壁纸 → 壁纸模式** 中可随时在内置模式与 **`CUSTOM THEME`** 之间切换，切回内置主题不会删除已导入的自定义主题。

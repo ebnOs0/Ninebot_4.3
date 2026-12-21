@@ -7,7 +7,7 @@ final class HomeRateSync {
     static let changed = Notification.Name("AsukaHomeRateChanged")
     enum Target: UInt8 {
         case wallpaper = 1, ring = 2
-        var options: [Int] { self == .ring ? [16,20,24,30] : [12,16,20,24,30,60] }
+        var options: [Int] { self == .ring ? [16,20,24,30,60] : [12,16,20,24,30,60] }
         var prefix: UInt32 { self == .ring ? 0x52330000 : 0x4e330000 }
     }
     struct Request {
@@ -23,7 +23,7 @@ final class HomeRateSync {
     private var status: [Target:String] = [:]
     private var started = false
     func label(_ target: Target) -> String {
-        lock.withLock { status[target] ?? (target == .ring ? "默认 30 FPS" : "默认 16 FPS") }
+        lock.withLock { status[target] ?? "固件默认" }
     }
     private func notify() {
         DispatchQueue.main.async { NotificationCenter.default.post(name: Self.changed, object: nil) }

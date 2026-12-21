@@ -40,6 +40,7 @@ struct NinebotTftFirmwareInspection: Equatable {
 enum NinebotTftFirmwareValidator {
     /// Known QEMU/simulator inner SHA-256 digests that share real partition names and must never be flashed to a vehicle.
     private static let simulatorDigests: Set<String> = [
+        "f7e27df16b27995f511cd25e08bde2cac02ec71dc77cb804789ac64c3acf1262",
         "2e4c78eaeb9e3e311c917fc62df8873ea15b406f2d530b9322d3772624e6659a",
         "983f59ca6dcb0ffa6c7166b9faf34bd68bcfb4316f626a4a8c036fdf8b9c2f8c",
         "5c196af755c3c51cdf107cd54c0877c989a86bf5f3c4f2b93b3ed49de0a666b3",

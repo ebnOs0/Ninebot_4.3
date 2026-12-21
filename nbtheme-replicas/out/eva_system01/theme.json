@@ -1,0 +1,667 @@
+{
+  "name": "EVA 战术蜂窝 (4.3\" replica)",
+  "slug": "eva_system01_43",
+  "theme_id": 1163280689,
+  "keep_stock_safety_bar": false,
+  "shift_pause_anim": true,
+  "background": {
+    "mode": "anim_roi",
+    "fps": 12,
+    "frame_count": 18,
+    "roi": [
+      166,
+      242,
+      145,
+      25
+    ],
+    "color": "#0D0514"
+  },
+  "palette": [],
+  "widgets": [
+    {
+      "name": "Battery Segments",
+      "type": "frame_gauge",
+      "prop": "soc",
+      "x": 40,
+      "y": 108,
+      "asset_base": 0,
+      "asset_count": 11,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "name": "SOC",
+      "type": "digits",
+      "prop": "soc",
+      "x": 93,
+      "y": 69,
+      "w": 16,
+      "align": "right",
+      "asset_base": 11,
+      "asset_count": 3
+    },
+    {
+      "name": "Range",
+      "type": "digits",
+      "prop": "range",
+      "x": 83,
+      "y": 124,
+      "w": 6,
+      "align": "right",
+      "asset_base": 22,
+      "asset_count": 3
+    },
+    {
+      "name": "Gear Hex",
+      "type": "frame_gauge",
+      "prop": "gear",
+      "x": 354,
+      "y": 52,
+      "asset_base": 33,
+      "asset_count": 7,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "name": "Output kW",
+      "type": "frame_gauge",
+      "prop": "power",
+      "x": 331,
+      "y": 140,
+      "asset_base": 40,
+      "asset_count": 81,
+      "min": -2050,
+      "max": 5950
+    },
+    {
+      "name": "Output Column",
+      "type": "frame_gauge",
+      "prop": "power",
+      "x": 455,
+      "y": 27,
+      "asset_base": 121,
+      "asset_count": 27,
+      "min": -1625,
+      "max": 4875
+    },
+    {
+      "name": "Hour",
+      "type": "digits",
+      "prop": "hour",
+      "x": 20,
+      "y": 1,
+      "w": 6,
+      "align": "right",
+      "asset_base": 148,
+      "asset_count": 2
+    },
+    {
+      "name": "Minute",
+      "type": "digits",
+      "prop": "minute",
+      "x": 23,
+      "y": 1,
+      "w": 6,
+      "asset_base": 148,
+      "asset_count": 2,
+      "zero_pad_2": true
+    },
+    {
+      "name": "WiFi",
+      "type": "frame_gauge",
+      "prop": "wifi",
+      "x": 47,
+      "y": 3,
+      "asset_base": 159,
+      "asset_count": 2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "BT",
+      "type": "frame_gauge",
+      "prop": "bt",
+      "x": 61,
+      "y": 2,
+      "asset_base": 161,
+      "asset_count": 2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "Lamp lamp_pos",
+      "type": "frame_gauge",
+      "prop": "lamp_pos",
+      "x": 28,
+      "y": 245,
+      "asset_base": 163,
+      "asset_count": 2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "Lamp lamp_low",
+      "type": "frame_gauge",
+      "prop": "lamp_low",
+      "x": 41,
+      "y": 245,
+      "asset_base": 165,
+      "asset_count": 2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "Lamp lamp_high",
+      "type": "frame_gauge",
+      "prop": "lamp_high",
+      "x": 54,
+      "y": 245,
+      "asset_base": 167,
+      "asset_count": 2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "Lamp lamp_fog",
+      "type": "frame_gauge",
+      "prop": "lamp_fog",
+      "x": 67,
+      "y": 245,
+      "asset_base": 169,
+      "asset_count": 2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "System OK",
+      "type": "icon",
+      "prop": "fault_mask",
+      "x": 95,
+      "y": 245,
+      "asset_base": 171
+    },
+    {
+      "name": "Fault ECU",
+      "type": "icon",
+      "prop": "fault_mask",
+      "visible": false,
+      "x": 95,
+      "y": 245,
+      "asset_base": 172
+    },
+    {
+      "name": "Fault ABS",
+      "type": "icon",
+      "prop": "fault_mask",
+      "visible": false,
+      "x": 112,
+      "y": 245,
+      "asset_base": 173
+    },
+    {
+      "name": "Fault CHG",
+      "type": "icon",
+      "prop": "fault_mask",
+      "visible": false,
+      "x": 129,
+      "y": 245,
+      "asset_base": 174
+    },
+    {
+      "name": "Fault TMP",
+      "type": "icon",
+      "prop": "fault_mask",
+      "visible": false,
+      "x": 146,
+      "y": 245,
+      "asset_base": 175
+    },
+    {
+      "name": "TCS",
+      "type": "frame_gauge",
+      "prop": "tcs",
+      "visible": false,
+      "x": 382,
+      "y": 248,
+      "asset_base": 176,
+      "asset_count": 2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "Status cruise",
+      "type": "icon",
+      "prop": "cruise",
+      "visible": false,
+      "x": 430,
+      "y": 3,
+      "asset_base": 178
+    },
+    {
+      "name": "Status park",
+      "type": "icon",
+      "prop": "park",
+      "visible": false,
+      "x": 445,
+      "y": 3,
+      "asset_base": 179
+    },
+    {
+      "name": "Status charging",
+      "type": "icon",
+      "prop": "charging",
+      "visible": false,
+      "x": 460,
+      "y": 3,
+      "asset_base": 180
+    },
+    {
+      "name": "Ghost 100",
+      "type": "icon",
+      "prop": "speed",
+      "x": 175,
+      "y": 61,
+      "asset_base": 181
+    },
+    {
+      "name": "Ghost 10",
+      "type": "icon",
+      "prop": "speed",
+      "x": 217,
+      "y": 61,
+      "asset_base": 181
+    },
+    {
+      "name": "Speed",
+      "type": "digits",
+      "prop": "speed",
+      "x": 301,
+      "y": 61,
+      "w": 42,
+      "align": "right",
+      "asset_base": 182,
+      "asset_count": 3
+    },
+    {
+      "name": "Park Dim",
+      "type": "icon",
+      "prop": "gear",
+      "visible": false,
+      "x": 0,
+      "y": 18,
+      "asset_base": 193
+    },
+    {
+      "name": "Park Tape",
+      "type": "icon",
+      "prop": "gear",
+      "visible": false,
+      "x": 0,
+      "y": 96,
+      "asset_base": 194
+    },
+    {
+      "name": "Park Tape",
+      "type": "icon",
+      "prop": "gear",
+      "visible": false,
+      "x": 0,
+      "y": 96,
+      "asset_base": 195
+    },
+    {
+      "name": "Park Plate",
+      "type": "icon",
+      "prop": "gear",
+      "visible": false,
+      "x": 139,
+      "y": 87,
+      "asset_base": 196
+    },
+    {
+      "name": "Charge Tape",
+      "type": "icon",
+      "prop": "gear",
+      "visible": false,
+      "x": 0,
+      "y": 96,
+      "asset_base": 197
+    },
+    {
+      "name": "Charge Tape",
+      "type": "icon",
+      "prop": "gear",
+      "visible": false,
+      "x": 0,
+      "y": 96,
+      "asset_base": 198
+    },
+    {
+      "name": "Charge Plate",
+      "type": "icon",
+      "prop": "gear",
+      "visible": false,
+      "x": 139,
+      "y": 87,
+      "asset_base": 199
+    },
+    {
+      "name": "Status Badge",
+      "type": "icon",
+      "prop": "gear",
+      "x": 198,
+      "y": 0,
+      "asset_base": 200
+    },
+    {
+      "name": "Boost Tapes",
+      "type": "icon",
+      "prop": "power",
+      "visible": false,
+      "x": 0,
+      "y": 0,
+      "asset_base": 204
+    },
+    {
+      "name": "Boost Tapes",
+      "type": "icon",
+      "prop": "power",
+      "visible": false,
+      "x": 0,
+      "y": 219,
+      "asset_base": 205
+    },
+    {
+      "name": "Turn L",
+      "type": "icon",
+      "prop": "turn_l",
+      "visible": false,
+      "x": 170,
+      "y": 2,
+      "asset_base": 206
+    },
+    {
+      "name": "Turn R",
+      "type": "icon",
+      "prop": "turn_r",
+      "visible": false,
+      "x": 286,
+      "y": 2,
+      "asset_base": 207
+    }
+  ],
+  "rules": [
+    {
+      "widget": 14,
+      "prop": "fault_mask",
+      "op": "!=",
+      "threshold": 0,
+      "action": "show",
+      "param": 0
+    },
+    {
+      "widget": 15,
+      "prop": "fault_mask",
+      "op": "bit",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 16,
+      "prop": "fault_mask",
+      "op": "bit",
+      "threshold": 2,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 17,
+      "prop": "fault_mask",
+      "op": "bit",
+      "threshold": 4,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 18,
+      "prop": "fault_mask",
+      "op": "bit",
+      "threshold": 24,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 19,
+      "prop": "tcs",
+      "op": ">=",
+      "threshold": 0,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 20,
+      "prop": "cruise",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 21,
+      "prop": "park",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 22,
+      "prop": "charging",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 23,
+      "prop": "speed",
+      "op": ">=",
+      "threshold": 100,
+      "action": "show",
+      "param": 0
+    },
+    {
+      "widget": 24,
+      "prop": "speed",
+      "op": ">=",
+      "threshold": 10,
+      "action": "show",
+      "param": 0
+    },
+    {
+      "widget": 26,
+      "prop": "gear",
+      "op": "==",
+      "threshold": 6,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 26,
+      "prop": "park",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 26,
+      "prop": "charging",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 27,
+      "prop": "gear",
+      "op": "==",
+      "threshold": 6,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 27,
+      "prop": "park",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 27,
+      "prop": "charging",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 0
+    },
+    {
+      "widget": 28,
+      "prop": "gear",
+      "op": "==",
+      "threshold": 6,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 28,
+      "prop": "park",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 28,
+      "prop": "charging",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 0
+    },
+    {
+      "widget": 29,
+      "prop": "gear",
+      "op": "==",
+      "threshold": 6,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 29,
+      "prop": "park",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 29,
+      "prop": "charging",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 0
+    },
+    {
+      "widget": 30,
+      "prop": "charging",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 31,
+      "prop": "charging",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 32,
+      "prop": "charging",
+      "op": "==",
+      "threshold": 1,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 33,
+      "prop": "gear",
+      "op": "==",
+      "threshold": 6,
+      "action": "set_asset",
+      "param": 201
+    },
+    {
+      "widget": 33,
+      "prop": "park",
+      "op": "==",
+      "threshold": 1,
+      "action": "set_asset",
+      "param": 201
+    },
+    {
+      "widget": 33,
+      "prop": "power",
+      "op": ">=",
+      "threshold": 4250,
+      "action": "set_asset",
+      "param": 203
+    },
+    {
+      "widget": 33,
+      "prop": "charging",
+      "op": "==",
+      "threshold": 1,
+      "action": "set_asset",
+      "param": 202
+    },
+    {
+      "widget": 34,
+      "prop": "power",
+      "op": ">=",
+      "threshold": 4250,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 35,
+      "prop": "power",
+      "op": ">=",
+      "threshold": 4250,
+      "action": "show",
+      "param": 1
+    },
+    {
+      "widget": 36,
+      "prop": "turn_l",
+      "op": "==",
+      "threshold": 1,
+      "action": "blink",
+      "param": 700
+    },
+    {
+      "widget": 37,
+      "prop": "turn_r",
+      "op": "==",
+      "threshold": 1,
+      "action": "blink",
+      "param": 700
+    }
+  ]
+}

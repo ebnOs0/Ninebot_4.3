@@ -64,6 +64,9 @@ open Ninebot_4.3.xcodeproj
 | **开机动画** | 主题包现已支持自定义开机动画。目前仅在 **OS3.1 V1** 固件上实测可正常显示；其他固件可能不会显示对应的开机动画（主题界面本身不受影响） |
 | **目录结构** | `nbtheme-replicas/<主题>/`：`.nbtheme` 主题包与界面截图 |
 
+<details>
+<summary><b>点击展开 / 收起主题列表（7 套）</b></summary>
+
 | 主题                 | 说明                                                                                                        | 界面截图                                                            | 主题文件                                                                                  |
 | :----------------- | :-------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------: | :------------------------------------------------------------------------------------ |
 | **EVA 战术蜂窝**       | 复刻 `eva_system01`：蜂窝底纹、扫描线大车速、档位六边形、输出功率柱、动态 SYNC 示波器、换挡提示横幅，驻车 / 充电 / 高功率时显示警示带                          | ![EVA 战术蜂窝](nbtheme-replicas/eva_system01/preview_2.png)        | [`eva_system01_43.nbtheme`](nbtheme-replicas/eva_system01/eva_system01_43.nbtheme)    |
@@ -72,6 +75,9 @@ open Ninebot_4.3.xcodeproj
 | **米系 UI**          | 复刻米系固件内置仪表界面：两侧随车速滚动的刻度带、瞬时功率滑条、按档位变色的底部光晕，≥2000 W 切换金色「高能输出」点阵，底栏显示系统 / 故障、左右雷达与 TCS                     | ![米系 UI](nbtheme-replicas/miui_ui/preview_2.png)                | [`miui_ui_43.nbtheme`](nbtheme-replicas/miui_ui/miui_ui_43.nbtheme)                   |
 | **赛博朋克 2077 · 骇入** | 灵感来自抖音作者王Ly的视频：「BREACH」骇入协议矩阵、霓虹描边巨型车速、按档位亮起的星形档位徽章、BOOST / OUTPUT 输出功率面板、斜纹警示块与底部功率刻度尺，底栏显示电量、续航、雷达与 TCS | ![赛博朋克 2077 · 骇入](nbtheme-replicas/cp2077_breach/preview_2.png) | [`cp2077_breach_43.nbtheme`](nbtheme-replicas/cp2077_breach/cp2077_breach_43.nbtheme) |
 | **MIB 数字座舱** | 原创运动风仪表（不含品牌标志）：折线功率轨道（0–4 kW，红区整条闪红并显示 OVERLOAD）、斜体车速与档位居中、电量环与 POWER / REGEN 双圆环，顶栏续航 / 状态 / BT·WIFI，底栏灯光、时钟、定速、转向、故障与边撑 | ![MIB 数字座舱](nbtheme-replicas/audi_mib/preview_2.png) | [`audi_mib_43.nbtheme`](nbtheme-replicas/audi_mib/audi_mib_43.nbtheme) |
+| **极星仪表** | 灵感来自极星 Polestar 数字仪表（不含品牌文字）：深灰底色，两条悬浮深色竖线分成三列且内容左对齐——左列大号车速，中列电量 % / 续航 km / 实时功率 kW，右列灯光、档位、TCS / TEMP / CHG 与边撑，激活为橙色、未激活为灰色，顶部居中时钟；开机动画为星形 logo 渐亮后进入仪表自检 | ![极星仪表](nbtheme-replicas/polestar_design/preview_2.png) | [`polestar_design_43.nbtheme`](nbtheme-replicas/polestar_design/polestar_design_43.nbtheme) |
+
+</details>
 
 > 截图为 480×272 离线预览渲染。EVA、KTM、BMW、米系 UI 四套主题来自 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware)：EVA、KTM、BMW 复刻自其中的 `.ntm` 主题，米系 UI 复刻自该固件内置的仪表界面。赛博朋克 2077 · 骇入主题的设计受抖音作者 **王Ly** 的视频启发，感谢王Ly。
 

@@ -27,10 +27,12 @@ open Ninebot_4.3.xcodeproj
 在 Signing & Capabilities 选择自己的开发团队和可用的 Bundle ID，确认启用 Access WiFi Information。连接 iPhone（iOS 16 或更新版本）并运行应用。
 
 ## 刷写固件须知
+
 固件位于仓库/assets目录下，较小的文件为定制（ASUKA）与恢复（Stock）固件包，可配合手机软件进行刷写，大小较大的为原版全量固件包（不建议刷写！里面包含BL和BLE的底层，有风险，作者没试过刷写原版固件包！）
 历史版本的实测结果仅适用于当时的车型和版本。刷写前请核对目标、版本及恢复条件。
 
 ## 支持状态
+
 ### 车型适配情况（九号 4.3 英寸全彩屏）
 
 > 状态说明：`✅` 已实车验证 ·  `⚠️` 部分适配 / 待复测 · `⏳` 待实车验证（欢迎提交实车测试反馈）
@@ -59,16 +61,18 @@ open Ninebot_4.3.xcodeproj
 | **用途** | 存放适配 Asuka V38「自定义主题」的 `.nbtheme` 主题包 |
 | **适用固件** | Asuka OS2 V38、OS3 V16 及以上固件（480×272）。`.nbtheme` 只替换仪表上的 `/data/themes/active.rfs`，不会刷写固件 |
 | **使用方式** | 手机 App 首页「自定义主题壁纸」→ 导入 `.nbtheme` → 连接仪表 Wi-Fi 推送；在仪表「设置 → 主题壁纸 → 壁纸模式」中选择 `CUSTOM THEME` |
+| **开机动画** | 主题包现已支持自定义开机动画。目前仅在 **OS3.1 V1** 固件上实测可正常显示；其他固件可能不会显示对应的开机动画（主题界面本身不受影响） |
 | **目录结构** | `nbtheme-replicas/<主题>/`：`.nbtheme` 主题包与界面截图 |
 
-| 主题 | 说明 | 界面截图 | 主题文件 |
-| :--- | :--- | :---: | :--- |
-| **EVA 战术蜂窝** | 复刻 `eva_system01`：蜂窝底纹、扫描线大车速、档位六边形、输出功率柱、动态 SYNC 示波器、换挡提示横幅，驻车 / 充电 / 高功率时显示警示带 | <img src="nbtheme-replicas/eva_system01/preview_2.png" width="320" alt="EVA 战术蜂窝"/> | [`eva_system01_43.nbtheme`](nbtheme-replicas/eva_system01/eva_system01_43.nbtheme) |
-| **KTM 赛道 · 大数字** | 复刻 `ktm_track_big`：斜杠零巨型车速、全宽反色功率尺带（0–4 kW）、档位阶梯、左右雷达注意 / 警告与 TCS 显示 | <img src="nbtheme-replicas/ktm_track_big/preview_2.png" width="320" alt="KTM 赛道 · 大数字"/> | [`ktm_track_big_43.nbtheme`](nbtheme-replicas/ktm_track_big/ktm_track_big_43.nbtheme) |
-| **BMW iDrive 8** | 复刻 `bmw_id8`：左右箭形车速 / ePower 仪表随档位变色（节能绿、标准蓝、运动红、X1 金、X2 紫），三角网格与底部光晕、能量回收箭头、READY / 驻车 / 充电状态牌 | <img src="nbtheme-replicas/bmw_id8/preview_2.png" width="320" alt="BMW iDrive 8"/> | [`bmw_id8_43.nbtheme`](nbtheme-replicas/bmw_id8/bmw_id8_43.nbtheme) |
-| **米系 UI** | 复刻米系固件内置仪表界面：两侧随车速滚动的刻度带、瞬时功率滑条、按档位变色的底部光晕，≥2000 W 切换金色「高能输出」点阵，底栏显示系统 / 故障、左右雷达与 TCS | <img src="nbtheme-replicas/miui_ui/preview_2.png" width="320" alt="米系 UI"/> | [`miui_ui_43.nbtheme`](nbtheme-replicas/miui_ui/miui_ui_43.nbtheme) |
+| 主题                 | 说明                                                                                                        | 界面截图                                                            | 主题文件                                                                                  |
+| :----------------- | :-------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------: | :------------------------------------------------------------------------------------ |
+| **EVA 战术蜂窝**       | 复刻 `eva_system01`：蜂窝底纹、扫描线大车速、档位六边形、输出功率柱、动态 SYNC 示波器、换挡提示横幅，驻车 / 充电 / 高功率时显示警示带                          | ![EVA 战术蜂窝](nbtheme-replicas/eva_system01/preview_2.png)        | [`eva_system01_43.nbtheme`](nbtheme-replicas/eva_system01/eva_system01_43.nbtheme)    |
+| **KTM 赛道 · 大数字**   | 复刻 `ktm_track_big`：斜杠零巨型车速、全宽反色功率尺带（0–4 kW）、档位阶梯、左右雷达注意 / 警告与 TCS 显示                                      | ![KTM 赛道 · 大数字](nbtheme-replicas/ktm_track_big/preview_2.png)   | [`ktm_track_big_43.nbtheme`](nbtheme-replicas/ktm_track_big/ktm_track_big_43.nbtheme) |
+| **BMW iDrive 8**   | 复刻 `bmw_id8`：左右箭形车速 / ePower 仪表随档位变色（节能绿、标准蓝、运动红、X1 金、X2 紫），三角网格与底部光晕、能量回收箭头、READY / 驻车 / 充电状态牌           | ![BMW iDrive 8](nbtheme-replicas/bmw_id8/preview_2.png)         | [`bmw_id8_43.nbtheme`](nbtheme-replicas/bmw_id8/bmw_id8_43.nbtheme)                   |
+| **米系 UI**          | 复刻米系固件内置仪表界面：两侧随车速滚动的刻度带、瞬时功率滑条、按档位变色的底部光晕，≥2000 W 切换金色「高能输出」点阵，底栏显示系统 / 故障、左右雷达与 TCS                     | ![米系 UI](nbtheme-replicas/miui_ui/preview_2.png)                | [`miui_ui_43.nbtheme`](nbtheme-replicas/miui_ui/miui_ui_43.nbtheme)                   |
+| **赛博朋克 2077 · 骇入** | 灵感来自抖音作者王Ly的视频：「BREACH」骇入协议矩阵、霓虹描边巨型车速、按档位亮起的星形档位徽章、BOOST / OUTPUT 输出功率面板、斜纹警示块与底部功率刻度尺，底栏显示电量、续航、雷达与 TCS | ![赛博朋克 2077 · 骇入](nbtheme-replicas/cp2077_breach/preview_2.png) | [`cp2077_breach_43.nbtheme`](nbtheme-replicas/cp2077_breach/cp2077_breach_43.nbtheme) |
 
-> 截图为 480×272 离线预览渲染。四套主题均来自 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware)：EVA、KTM、BMW 复刻自其中的 `.ntm` 主题，米系 UI 复刻自该固件内置的仪表界面。
+> 截图为 480×272 离线预览渲染。EVA、KTM、BMW、米系 UI 四套主题来自 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware)：EVA、KTM、BMW 复刻自其中的 `.ntm` 主题，米系 UI 复刻自该固件内置的仪表界面。赛博朋克 2077 · 骇入主题的设计受抖音作者 **王Ly** 的视频启发，感谢王Ly。
 
 ## 贡献与上游仓库
 
@@ -80,10 +84,12 @@ open Ninebot_4.3.xcodeproj
 - **an安**：感谢Mz130解限速Dis固件贡献。dy：AN20101230
 - **感谢Steam Wallpaper创意工坊的蓝某灵** 借用了您的壁纸作为主题，如有侵权，请联系我删除。作者Steam主页：https://steamcommunity.com/profiles/76561198984749905
 - **ampm801031-ux**：上游项目 [ninebot-tft-miui-firmware](https://github.com/ampm801031-ux/ninebot-tft-miui-firmware) 作者（九号 TFT 2.5.15「米系」主题固件与 NTM 主题包）。nbtheme-replicas 中的 EVA 战术蜂窝、KTM 赛道 · 大数字、BMW iDrive 8 复刻自该仓库的 NTM 主题，米系 UI 复刻自该固件内置的仪表界面，感谢开源！
+- **王Ly**（抖音作者）：nbtheme-replicas 中的赛博朋克 2077 · 骇入主题受其抖音视频启发制作，感谢灵感
 - 上游社区贡献者：**Margele**、**ZaNgVVB**、**chang797**
 
 上游与参考项目：NinebotDash、[CarWithin](https://github.com/xmz28/CarWithin)、ninebotdebug。沿用 [AGPL-3.0](LICENSE)，第三方组件声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)、LICENSES 和各组件目录。
 Ninebot 相关名称、协议和固件仍归各自权利人所有。
+
 ## 免责声明
 
 - 本仓库内容仅用于个人学习、研究与**自有设备**的固件备份/恢复。

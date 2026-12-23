@@ -76,6 +76,7 @@ open Ninebot_4.3.xcodeproj
 | **赛博朋克 2077 · 骇入** | 灵感来自抖音作者王Ly的视频：「BREACH」骇入协议矩阵、霓虹描边巨型车速、按档位亮起的星形档位徽章、BOOST / OUTPUT 输出功率面板、斜纹警示块与底部功率刻度尺，底栏显示电量、续航、雷达与 TCS | ![赛博朋克 2077 · 骇入](nbtheme-replicas/cp2077_breach/preview_2.png) | [`cp2077_breach_43.nbtheme`](nbtheme-replicas/cp2077_breach/cp2077_breach_43.nbtheme) |
 | **MIB 数字座舱** | 原创运动风仪表（不含品牌标志）：折线功率轨道（0–4 kW，红区整条闪红并显示 OVERLOAD）、斜体车速与档位居中、电量环与 POWER / REGEN 双圆环，顶栏续航 / 状态 / BT·WIFI，底栏灯光、时钟、定速、转向、故障与边撑 | ![MIB 数字座舱](nbtheme-replicas/audi_mib/preview_2.png) | [`audi_mib_43.nbtheme`](nbtheme-replicas/audi_mib/audi_mib_43.nbtheme) |
 | **极星仪表** | 灵感来自极星 Polestar 数字仪表（不含品牌文字）：深灰底色，两条悬浮深色竖线分成三列且内容左对齐——左列大号车速，中列电量 % / 续航 km / 实时功率 kW，右列灯光、档位、TCS / TEMP / CHG 与边撑，激活为橙色、未激活为灰色，顶部居中时钟；开机动画为星形 logo 渐亮后进入仪表自检 | ![极星仪表](nbtheme-replicas/polestar_design/preview_2.png) | [`polestar_design_43.nbtheme`](nbtheme-replicas/polestar_design/polestar_design_43.nbtheme) |
+| **星际航行 · 8BIT** | 原创 8-bit 像素风：星空光粒从车速中央向四周辐射，档位越快（P→A→E→D→S→X1→X2）、车速越高，景深越通透、星流感越强；左侧档位阶梯（当前档放大，上下为相邻暗色档位，换挡带故障风横移），右侧功率 kW 超过 3.5 kW 变橙并抖动；车速超过 45 km/h 进入红色模式，只保留车速与功率（功率移到车速下方）；左上时钟、右上 BT / WIFI，底栏灯光、TCS / TEMP / CHG、闪电电量与续航；开机动画为黑屏渐入曲率飞行、骤停后仪表从消失点飞入，再平滑过渡到当前档位背景 | ![星际航行 · 8BIT](nbtheme-replicas/star_voyage_8bit/preview_2.png) | [`star_voyage_8bit_43.nbtheme`](nbtheme-replicas/star_voyage_8bit/star_voyage_8bit_43.nbtheme) |
 
 </details>
 
